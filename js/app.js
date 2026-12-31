@@ -164,11 +164,11 @@ function showToast(text, icon = '') {
   document.getElementById('toast-text').textContent = text;
   const iconEl = document.getElementById('toast-icon');
   if (iconEl) iconEl.textContent = icon || '●';
-  toast.classList.remove('opacity-0', '-translate-y-2');
+  toast.classList.remove('opacity-0', 'translate-y-2');
   toast.classList.add('opacity-100', 'translate-y-0');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
-    toast.classList.add('opacity-0', '-translate-y-2');
+    toast.classList.add('opacity-0', 'translate-y-2');
     toast.classList.remove('opacity-100', 'translate-y-0');
   }, 2300);
 }
@@ -630,7 +630,7 @@ function renderDeckHub() {
   `;
 
   if (subEl) {
-    subEl.textContent = `${totalDecks} Deck${totalDecks === 1 ? '' : 's'} · ${grandTotalCards} Karten verbaut`;
+    subEl.textContent = `${totalDecks} Deck${totalDecks === 1 ? '' : 's'} · ${grandTotalCards} Karten`;
   }
   gridEl.innerHTML = cardsHtml + addCardHtml;
 }

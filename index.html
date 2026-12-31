@@ -51,8 +51,8 @@
 </head>
 <body class="bg-obsidian-950 text-zinc-100 antialiased min-h-screen select-none">
 
-  <!-- Toast -->
-  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-200 max-w-[92vw]" style="top: max(1rem, env(safe-area-inset-top));">
+  <!-- Toast (dezent über der Bottom-Nav, verdeckt nie den Header!) -->
+  <div id="toast" class="fixed left-1/2 -translate-x-1/2 z-[80] pointer-events-none opacity-0 transition-all duration-200 max-w-[92vw]" style="bottom: calc(5.2rem + env(safe-area-inset-bottom));">
     <div id="toast-inner" class="px-4 py-2.5 rounded-xl bg-obsidian-800/95 backdrop-blur-md border border-white/15 shadow-2xl text-xs font-medium text-zinc-100 flex items-center gap-2">
       <span id="toast-icon" class="text-gold-400"></span>
       <span id="toast-text">Gespeichert</span>
@@ -399,8 +399,8 @@
           <div id="doctor-matchups-section" class="pt-3 border-t border-white/[0.08] space-y-2">
             <button onclick="toggleMatchupPanel()" class="w-full flex items-center justify-between gap-2 text-left py-0.5">
               <div class="flex items-center gap-2 min-w-0">
-                <span class="text-xs font-semibold text-zinc-200">Stärken, Schwächen & Matchups</span>
-                <span id="doctor-matchup-counts" class="px-2 py-0.5 rounded-md bg-obsidian-950 border border-white/10 text-[10px] font-medium text-zinc-400">Bei Bedarf</span>
+                <span class="text-xs font-semibold text-zinc-200 truncate">Stärken, Schwächen & Matchups</span>
+                <span id="doctor-matchup-counts" class="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-md bg-obsidian-950 border border-white/10 text-[10px] font-medium text-zinc-400">Bei Bedarf</span>
               </div>
               <span id="doctor-matchup-chevron" class="text-[11px] font-medium text-zinc-400 shrink-0">Anzeigen ▾</span>
             </button>
@@ -525,13 +525,13 @@
         </div>
 
         <div class="df-card-inset rounded-xl p-3 space-y-1.5 text-[11px]">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-zinc-400">Lokaler Stand</span>
-            <span id="sync-local-meta" class="text-zinc-200 font-medium tabular-nums">Noch keine Daten</span>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-zinc-400 shrink-0">Lokaler Stand</span>
+            <span id="sync-local-meta" class="text-zinc-200 font-medium tabular-nums text-right truncate">Noch keine Daten</span>
           </div>
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-zinc-400">Server (./data.json)</span>
-            <span id="sync-remote-meta" class="text-zinc-400 font-medium tabular-nums">Wird geprüft...</span>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-zinc-400 shrink-0">Server (./data.json)</span>
+            <span id="sync-remote-meta" class="text-zinc-400 font-medium tabular-nums text-right truncate">Wird geprüft...</span>
           </div>
         </div>
 
@@ -559,10 +559,10 @@
         <!-- Optional: GitHub 1-Klick-Sync vom iPhone (Token bleibt 100% lokal!) -->
         <details class="pt-2.5 border-t border-white/[0.07] group/gh">
           <summary class="cursor-pointer list-none flex items-center justify-between gap-2 text-xs">
-            <span class="font-medium text-zinc-300">GitHub 1-Klick-Sync (iPhone → Repo)</span>
-            <div class="flex items-center gap-2 shrink-0">
+            <span class="font-medium text-zinc-300 truncate">GitHub 1-Klick-Sync</span>
+            <div class="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
               <span id="gh-sync-status-pill" class="text-[10px] text-zinc-500">Nicht eingerichtet</span>
-              <span class="text-zinc-500 text-[10px] group-open/gh:rotate-180 transition-transform">▾</span>
+              <span class="text-zinc-500 text-xs group-open/gh:rotate-180 transition-transform">▾</span>
             </div>
           </summary>
           <div class="pt-3 space-y-2.5">
@@ -573,7 +573,7 @@
               <input id="gh-sync-repo" type="text" placeholder="user/repo" class="col-span-2 px-2.5 py-2 rounded-lg bg-obsidian-950 border border-white/10 text-xs text-zinc-100 focus:outline-none focus:border-gold-400/60" />
               <input id="gh-sync-branch" type="text" placeholder="main" class="px-2.5 py-2 rounded-lg bg-obsidian-950 border border-white/10 text-xs text-zinc-100 focus:outline-none focus:border-gold-400/60" />
             </div>
-            <input id="gh-sync-token" type="password" autocomplete="off" placeholder="GitHub Personal Access Token (ghp_... / github_pat_...)" class="w-full px-2.5 py-2 rounded-lg bg-obsidian-950 border border-white/10 text-xs text-zinc-100 focus:outline-none focus:border-gold-400/60" />
+            <input id="gh-sync-token" type="password" autocomplete="off" placeholder="GitHub Token (ghp_… / github_pat_…)" class="w-full px-2.5 py-2 rounded-lg bg-obsidian-950 border border-white/10 text-xs text-zinc-100 focus:outline-none focus:border-gold-400/60" />
             <div class="flex gap-2">
               <button onclick="saveGitHubSyncConfig()" class="flex-1 py-2 rounded-lg bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-95 transition">
                 Verbindung speichern

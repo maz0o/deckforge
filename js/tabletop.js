@@ -2339,8 +2339,8 @@ function renderTabletop() {
   if (subtitleEl) {
     const themeLabel = DICE_STAGE_THEMES.find(t => t.key === tabletopState.diceStageTheme)?.label || 'Commander';
     subtitleEl.textContent = tabletopState.mode === 'dice'
-      ? `Echter 3D-Würfel · ${isCommanderTheme ? `${p0.name} (${getColorComboLabel(p0.colors)})` : themeLabel}`
-      : 'Tippe auf die Mana-Farben pro Spieler für realistische Land-Effekte';
+      ? `3D-Würfel · ${isCommanderTheme ? p0.name : themeLabel}`
+      : 'Tippe auf Spielernamen für Farben & Commander';
   }
 
   document.getElementById('tt-mode-life-btn')?.classList.toggle('active', tabletopState.mode === 'life');
@@ -2621,7 +2621,6 @@ function renderTabletop() {
               tabletopState.dayNight ? 'bg-gold-400/18 border-gold-400/45 text-gold-200' : 'bg-black/45 border-white/15 text-zinc-400'
             }">${tabletopState.dayNight === 'day' ? 'Tag' : tabletopState.dayNight === 'night' ? 'Nacht' : 'Tag/Nacht'}</button>
             <button onclick="resetTabletopGame()" class="px-2.5 py-1 rounded-lg bg-black/45 border border-white/15 text-[11px] font-semibold text-zinc-200 active:scale-95">Reset ${tabletopState.startingLife || 40}</button>
-            <button onclick="toggleTabletopFullscreen()" class="px-2.5 py-1 rounded-lg bg-zinc-100 text-obsidian-950 text-[11px] font-bold active:scale-95">Vollbild</button>
           </div>
         </div>
 

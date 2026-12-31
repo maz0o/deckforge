@@ -378,7 +378,7 @@ function loadDemoAISwipeExample() {
   const ta = document.getElementById('ai-swipe-textarea');
   if (ta) ta.value = sample;
   aiSwipeState.rawText = sample;
-  showToast('Beispiel geladen – tippe auf „Swipe starten“');
+  showToast('Beispiel geladen – tippe auf „Vorschläge swipen“');
 }
 
 async function startAISwipeFromInput() {
