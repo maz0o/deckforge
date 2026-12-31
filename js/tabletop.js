@@ -2438,8 +2438,8 @@ function renderTabletop() {
             </div>
             <div class="grid grid-cols-2 gap-1.5">
               ${tabletopState.activeMatch
-                ? `<button onclick="toggleFullscreenHub(); openFinishMatchModal();" class="col-span-2 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-xs font-bold text-emerald-200 active:scale-95">✓ Partie beenden & Sieger speichern</button>`
-                : `<button onclick="toggleFullscreenHub(); openStartMatchModal();" class="col-span-2 py-2.5 rounded-xl bg-gold-400/20 border border-gold-400/50 text-xs font-bold text-gold-200 active:scale-95">▶ Spiel starten (Statistik)</button>`}
+                ? `<button onclick="toggleFullscreenHub(); openFinishMatchModal();" class="col-span-2 py-2.5 rounded-xl bg-emerald-500/18 border border-emerald-400/40 text-xs font-bold text-emerald-200 active:scale-95">Partie beenden & Sieger speichern</button>`
+                : `<button onclick="toggleFullscreenHub(); openStartMatchModal();" class="col-span-2 py-2.5 rounded-xl bg-gold-400/18 border border-gold-400/40 text-xs font-bold text-gold-200 active:scale-95">Spiel starten (Statistik)</button>`}
               <button onclick="toggleFullscreenHub(); openStatsModal();" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-100 active:scale-95">Statistik</button>
               <button onclick="setTabletopMode('dice')" class="py-2 rounded-xl bg-gold-400/18 border border-gold-400/45 text-xs font-semibold text-gold-200 active:scale-95">3D-Würfel</button>
               <button onclick="resetTabletopGame(); toggleFullscreenHub();" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-100 active:scale-95">Reset ${tabletopState.startingLife || 40}</button>
@@ -2491,8 +2491,8 @@ function renderTabletop() {
           </div>
           <div class="flex items-center gap-1.5 flex-wrap">
             ${tabletopState.activeMatch
-              ? `<button onclick="openFinishMatchModal()" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-[11px] font-bold text-emerald-200 active:scale-95">✓ Beenden</button>`
-              : `<button onclick="openStartMatchModal()" class="px-2.5 py-1 rounded-lg bg-gold-400/20 border border-gold-400/45 text-[11px] font-semibold text-gold-200 active:scale-95">▶ Spiel starten</button>`}
+              ? `<button onclick="openFinishMatchModal()" class="px-2.5 py-1 rounded-lg bg-emerald-500/18 border border-emerald-400/40 text-[11px] font-bold text-emerald-200 active:scale-95">Beenden</button>`
+              : `<button onclick="openStartMatchModal()" class="px-2.5 py-1 rounded-lg bg-gold-400/16 border border-gold-400/35 text-[11px] font-semibold text-gold-200 active:scale-95">Spiel starten</button>`}
             <button onclick="openStatsModal()" class="px-2.5 py-1 rounded-lg bg-black/45 border border-white/15 text-[11px] font-semibold text-zinc-200 active:scale-95">Statistik</button>
             ${count > 1 ? `
               <button onclick="toggleTabletopFlip()" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
@@ -2500,7 +2500,7 @@ function renderTabletop() {
               }">↻</button>
             ` : ''}
             <button onclick="resetTabletopGame()" class="px-2.5 py-1 rounded-lg bg-black/45 border border-white/15 text-[11px] font-semibold text-zinc-200 active:scale-95">Reset ${tabletopState.startingLife || 40}</button>
-            <button onclick="toggleTabletopFullscreen()" class="px-2.5 py-1 rounded-lg bg-zinc-100 text-obsidian-950 text-[11px] font-bold active:scale-95">⛶ Vollbild</button>
+            <button onclick="toggleTabletopFullscreen()" class="px-2.5 py-1 rounded-lg bg-zinc-100 text-obsidian-950 text-[11px] font-bold active:scale-95">Vollbild</button>
           </div>
         </div>
 

@@ -162,7 +162,7 @@ async function handleCSVUpload(event) {
     const text = await file.text();
     const rows = parseCSV(text);
     if (rows.length === 0) {
-      showToast('CSV scheint leer zu sein', '⚠️');
+      showToast('CSV scheint leer zu sein');
       progressWrap.classList.add('hidden');
       return;
     }
@@ -314,10 +314,10 @@ async function handleCSVUpload(event) {
     statusCount.textContent = '100%';
     const modeLabel = mode === 'add' ? 'hinzugefügt' : 'abgeglichen';
     statusText.textContent = `+${merged.stats.added} neu · ${merged.stats.updated} aktualisiert (${merged.stats.total} gesamt)`;
-    showToast(`Sammlung ${modeLabel}: +${merged.stats.added} neu, ${merged.stats.updated} abgeglichen (Decks geschützt!)`, '✅');
+    showToast(`Sammlung ${modeLabel}: +${merged.stats.added} neu, ${merged.stats.updated} abgeglichen`);
     setTimeout(() => switchTab('collection'), 700);
   } catch (err) {
-    showToast('Fehler beim Lesen der CSV', '⚠️');
+    showToast('Fehler beim Lesen der CSV');
     progressWrap.classList.add('hidden');
   } finally {
     event.target.value = '';

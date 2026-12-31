@@ -178,7 +178,7 @@ function renderStartMatchModal() {
         Starten
       </button>
       <button onclick="startTrackedMatch(true)" class="flex-1 py-2.5 rounded-xl bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-95">
-        ⛶ Im Vollbild starten
+        Im Vollbild starten
       </button>
     </div>
   `;
@@ -774,7 +774,7 @@ function renderQuickDuelModal() {
     <div class="space-y-2">
       <div class="flex items-center justify-between gap-2">
         <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Farben (${escapeHtml(comboLabel)})</span>
-        <button onclick="randomizeQuickDuelColors()" class="px-2 py-0.5 rounded-md bg-gold-400/15 border border-gold-400/35 text-[10px] font-semibold text-gold-300 active:scale-95">🎲 Zufall</button>
+        <button onclick="randomizeQuickDuelColors()" class="px-2.5 py-1 rounded-md bg-white/[0.06] border border-white/10 text-[10px] font-semibold text-zinc-200 active:scale-95">Zufall</button>
       </div>
       <div class="grid grid-cols-5 gap-1.5">
         ${['W', 'U', 'B', 'R', 'G'].map(c => {
@@ -1640,34 +1640,35 @@ function renderFriendsCardListOnly() {
     }
 
     const slice = myOffers.slice(0, tradeUiState.limit);
+    listWrap.className = 'df-list-group';
     listWrap.innerHTML = slice.map(item => {
       const c = item.card;
       const inCart = tradeUiState.giveIds.has(c.id);
       const safeId = escapeAttr(c.id);
       return `
-        <div onclick="openCardModal('${safeId}')" class="df-list-item cursor-pointer df-card rounded-xl p-2.5 flex items-center gap-3 active:scale-[0.99] transition">
+        <div onclick="openCardModal('${safeId}')" class="df-list-item df-list-row ${item.onFriendWants ? 'is-synergy' : ''} cursor-pointer px-3 py-2.5 flex items-center gap-3">
           <img src="${escapeAttr(c.image || 'https://placehold.co/96x134/13151c/a1a1aa?text=MTG')}" alt="" loading="lazy" decoding="async"
             onerror="this.src='https://placehold.co/96x134/13151c/a1a1aa?text=MTG'"
-            class="w-11 h-[62px] rounded-lg object-cover shrink-0 bg-obsidian-950 border border-white/10" />
+            class="w-10 h-[56px] rounded-md object-cover shrink-0 bg-obsidian-950 ring-1 ring-white/10" />
           <div class="min-w-0 flex-1 space-y-1">
             <div class="flex items-center justify-between gap-2">
-              <p class="text-xs font-semibold text-zinc-100 truncate">${escapeHtml(c.name)}</p>
+              <p class="text-[13px] font-semibold text-zinc-100 truncate tracking-[-0.01em]">${escapeHtml(c.name)}</p>
               <div class="flex items-center gap-0.5 shrink-0">${renderManaPips(c.mana_cost)}</div>
             </div>
-            <p class="text-[11px] text-zinc-400 truncate">Du: ${item.freeQty}× frei · <span class="text-zinc-200 font-semibold">${formatEur(c.price_eur)}</span></p>
+            <p class="text-[11px] text-zinc-500 truncate">Du: ${item.freeQty}× frei · <span class="text-zinc-300 tabular-nums">${formatEur(c.price_eur)}</span></p>
             <div class="flex items-center flex-wrap gap-1">
-              ${item.onFriendWants ? `<span class="role-chip role-synergy">Auf ${escapeHtml(friend.ownerName)}s Wants!</span>` : `<span class="role-chip role-neutral">Fehlt ${escapeHtml(friend.ownerName)}</span>`}
+              ${item.onFriendWants ? `<span class="role-chip role-synergy">Auf ${escapeHtml(friend.ownerName)}s Wants</span>` : `<span class="role-chip role-neutral">Fehlt ${escapeHtml(friend.ownerName)}</span>`}
             </div>
           </div>
           <button onclick="event.stopPropagation(); toggleTradeCart('give', '${safeId}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold active:scale-95 ${
-            inCart ? 'bg-gold-400/20 border border-gold-400/50 text-gold-200' : 'bg-obsidian-850 border border-white/12 text-zinc-200'
-          }">${inCart ? '✓ Gebe ich' : '+ Geben'}</button>
+            inCart ? 'bg-gold-400/18 border border-gold-400/40 text-gold-300' : 'bg-white/[0.06] border border-white/10 text-zinc-200'
+          }">${inCart ? 'Gebe ich' : '+ Geben'}</button>
         </div>
       `;
     }).join('') + (myOffers.length > tradeUiState.limit ? `
-      <div class="pt-1 text-center">
-        <button onclick="loadMoreFriendCards()" class="px-4 py-2 rounded-xl bg-obsidian-900 border border-white/10 text-xs font-semibold text-zinc-300 active:scale-95">
-          Weitere ${Math.min(60, myOffers.length - tradeUiState.limit)} von ${myOffers.length - tradeUiState.limit} laden
+      <div class="p-2.5 text-center border-t border-white/[0.05]">
+        <button onclick="loadMoreFriendCards()" class="px-4 py-1.5 rounded-lg bg-white/[0.05] text-xs font-medium text-zinc-300 active:scale-95">
+          Weitere ${Math.min(60, myOffers.length - tradeUiState.limit)} laden
         </button>
       </div>
     ` : '');
@@ -1710,37 +1711,38 @@ function renderFriendsCardListOnly() {
   }
 
   const slice = filtered.slice(0, tradeUiState.limit);
+  listWrap.className = 'df-list-group';
   listWrap.innerHTML = slice.map(({ card: fc, own, onMyWants, syn }) => {
     const inCart = tradeUiState.getIds.has(fc.id);
     const safeId = escapeAttr(fc.id);
     const isDirectSyn = syn.isLegal && syn.kind === 'synergy' && syn.score > 0;
 
     return `
-      <div onclick="openFriendCardModal('${safeId}')" class="df-list-item cursor-pointer df-card rounded-xl ${onMyWants ? 'border-gold-400/45' : isDirectSyn ? 'border-emerald-400/30' : ''} p-2.5 flex items-center gap-3 active:scale-[0.99] transition">
+      <div onclick="openFriendCardModal('${safeId}')" class="df-list-item df-list-row ${onMyWants || isDirectSyn ? 'is-synergy' : ''} cursor-pointer px-3 py-2.5 flex items-center gap-3">
         <img src="${escapeAttr(fc.image || 'https://placehold.co/96x134/13151c/a1a1aa?text=MTG')}" alt="${escapeAttr(fc.name)}" loading="lazy" decoding="async"
           onerror="this.src='https://placehold.co/96x134/13151c/a1a1aa?text=MTG'"
-          class="w-11 h-[62px] rounded-lg object-cover shrink-0 bg-obsidian-950 border border-white/10" />
+          class="w-10 h-[56px] rounded-md object-cover shrink-0 bg-obsidian-950 ring-1 ring-white/10" />
         <div class="min-w-0 flex-1 space-y-1">
           <div class="flex items-center justify-between gap-2">
-            <p class="text-xs font-semibold text-zinc-100 truncate">${escapeHtml(fc.name)}</p>
+            <p class="text-[13px] font-semibold text-zinc-100 truncate tracking-[-0.01em]">${escapeHtml(fc.name)}</p>
             <div class="flex items-center gap-0.5 shrink-0">${renderManaPips(fc.mana_cost)}</div>
           </div>
-          <p class="text-[11px] text-zinc-400 truncate">${escapeHtml(fc.type_line || 'Karte')} · ${fc.freeQty}/${fc.quantity} frei · <span class="text-zinc-200 font-semibold">${formatEur(fc.price_eur)}</span></p>
+          <p class="text-[11px] text-zinc-500 truncate">${escapeHtml(fc.type_line || 'Karte')} · ${fc.freeQty}/${fc.quantity} frei · <span class="text-zinc-300 tabular-nums">${formatEur(fc.price_eur)}</span></p>
           <div class="flex items-center flex-wrap gap-1">
-            ${onMyWants ? `<span class="role-chip role-synergy">Deine Wants!</span>` : ''}
+            ${onMyWants ? `<span class="role-chip role-synergy">Deine Wants</span>` : ''}
             ${!own ? `<span class="role-chip role-ramp">Fehlt dir</span>` : `<span class="role-chip role-neutral">Du hast ${own.quantity}×</span>`}
             ${isDirectSyn ? `<span class="role-chip role-synergy">${getRoleIconSvg('Synergie')}<span>${'★'.repeat(syn.score)}</span></span>` : ''}
           </div>
         </div>
         <button onclick="event.stopPropagation(); toggleTradeCart('get', '${safeId}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold active:scale-95 ${
-          inCart ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200' : 'bg-obsidian-850 border border-white/12 text-zinc-200'
-        }">${inCart ? '✓ Merke' : '+ Tausch'}</button>
+          inCart ? 'bg-gold-400/18 border border-gold-400/40 text-gold-300' : 'bg-white/[0.06] border border-white/10 text-zinc-200'
+        }">${inCart ? 'Gemerkt' : '+ Tausch'}</button>
       </div>
     `;
   }).join('') + (filtered.length > tradeUiState.limit ? `
-    <div class="pt-1 text-center">
-      <button onclick="loadMoreFriendCards()" class="px-4 py-2 rounded-xl bg-obsidian-900 border border-white/10 text-xs font-semibold text-zinc-300 active:scale-95">
-        Weitere ${Math.min(60, filtered.length - tradeUiState.limit)} von ${filtered.length - tradeUiState.limit} laden
+    <div class="p-2.5 text-center border-t border-white/[0.05]">
+      <button onclick="loadMoreFriendCards()" class="px-4 py-1.5 rounded-lg bg-white/[0.05] text-xs font-medium text-zinc-300 active:scale-95">
+        Weitere ${Math.min(60, filtered.length - tradeUiState.limit)} laden
       </button>
     </div>
   ` : '');

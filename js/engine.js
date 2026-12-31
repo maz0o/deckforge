@@ -1221,7 +1221,7 @@ function runDeckAudit(currentState) {
         cutCandidates.push({
           card,
           severity: 'high',
-          badge: '⚠️ Doppelt',
+          badge: 'Doppelt',
           reason: `Liegt ${qty}× im Deck – im Commander-Format ist nur 1 Kopie erlaubt.`
         });
       } else if (commander && syn.score === 0 && !hasCoreUtility) {
@@ -1231,14 +1231,14 @@ function runDeckAudit(currentState) {
         cutCandidates.push({
           card,
           severity: cmc >= 5 ? 'high' : 'medium',
-          badge: cmc >= 5 ? '✂️ Teuer & Off-Theme' : '✂️ Geringe Synergie',
+          badge: cmc >= 5 ? 'Teuer & Off-Theme' : 'Geringe Synergie',
           reason
         });
       } else if (commander && cmc >= 6 && syn.kind !== 'synergy' && !allTags.has('Boardwipe') && !allTags.has('Finisher')) {
         cutCandidates.push({
           card,
           severity: 'low',
-          badge: '⚖️ Sehr teuer',
+          badge: 'Sehr teuer',
           reason: `Kostet ${cmc} Mana ohne direkte Commander-Synergie – prüfe, ob ein günstigerer Slot das Deck runder macht.`
         });
       }

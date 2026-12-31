@@ -918,30 +918,30 @@ function renderCollectionCardHtml(card, ctx) {
 
   const roles = getCardDisplayRoles(card, deckEntry?.tags || [], 2);
   return `
-    <div onclick="openCardModal('${safeId}')" class="df-list-item cursor-pointer df-card rounded-xl ${isDirectSyn && !usage.allUsedElsewhere ? 'border-gold-400/35' : ''} ${isGreyedOut ? 'opacity-45' : ''} p-2.5 flex items-center gap-3 active:scale-[0.99] transition">
+    <div onclick="openCardModal('${safeId}')" class="df-list-item df-list-row ${isDirectSyn && !usage.allUsedElsewhere ? 'is-synergy' : ''} cursor-pointer ${isGreyedOut ? 'opacity-45' : ''} px-3 py-2.5 flex items-center gap-3">
       <img src="${escapeAttr(card.image)}" alt="${safeName}" loading="lazy" decoding="async"
         onerror="this.src='https://placehold.co/96x134/13151c/a1a1aa?text=MTG'"
-        class="w-11 h-[62px] rounded-lg object-cover shrink-0 bg-obsidian-950 border border-white/10 ${usage.allUsedElsewhere ? 'grayscale' : ''}" />
+        class="w-10 h-[56px] rounded-md object-cover shrink-0 bg-obsidian-950 ring-1 ring-white/10 ${usage.allUsedElsewhere ? 'grayscale' : ''}" />
       <div class="min-w-0 flex-1 space-y-1">
         <div class="flex items-center justify-between gap-2">
-          <p class="text-xs font-semibold text-zinc-100 truncate">${safeName}</p>
+          <p class="text-[13px] font-semibold text-zinc-100 truncate tracking-[-0.01em]">${safeName}</p>
           <div class="flex items-center gap-0.5 shrink-0">${renderManaPips(card.mana_cost)}</div>
         </div>
-        <p class="text-[11px] text-zinc-400 truncate">${escapeHtml(card.type_line)} · ${card.quantity}× · <span class="text-zinc-300">${formatEur(card.price_eur)}</span></p>
+        <p class="text-[11px] text-zinc-500 truncate">${escapeHtml(card.type_line)} · ${card.quantity}× · <span class="text-zinc-300 tabular-nums">${formatEur(card.price_eur)}</span></p>
         <div class="flex items-center flex-wrap gap-1">
           ${usage.usedElsewhere > 0 ? `<span class="role-chip role-neutral">${usage.allUsedElsewhere ? 'Belegt' : `${usage.freeCopies} frei`} · ${escapeHtml(usage.otherDeckNames[0])}</span>` : ''}
-          ${isDirectSyn ? `<span class="role-chip role-synergy">${getRoleIconSvg('Synergie')}<span>Synergie ${'★'.repeat(syn.score)}</span></span>` : ''}
+          ${isDirectSyn ? `<span class="role-chip role-synergy">${getRoleIconSvg('Synergie')}<span>${'★'.repeat(syn.score)}</span></span>` : ''}
           ${renderRoleChipsHtml(roles)}
           ${isIllegal ? `<span class="role-chip role-removal">Falsche Farbe</span>` : ''}
         </div>
       </div>
       <div class="flex flex-col gap-1 shrink-0" onclick="event.stopPropagation()">
         ${isLegalCommander(card) && !isCmd
-          ? `<button onclick="setCommander('${safeId}')" class="px-2.5 py-1 rounded-lg bg-gold-400/15 border border-gold-400/30 text-gold-300 text-[10px] font-semibold active:scale-95">CMD</button>`
+          ? `<button onclick="setCommander('${safeId}')" class="px-2.5 py-1 rounded-lg bg-gold-400/12 border border-gold-400/25 text-gold-300 text-[10px] font-semibold active:scale-95">CMD</button>`
           : ''}
         ${isIllegal
-          ? `<button disabled class="px-2.5 py-1.5 rounded-lg bg-obsidian-850 text-zinc-500 text-[10px] font-semibold cursor-not-allowed">Gesperrt</button>`
-          : `<button onclick="addToDeck('${safeId}')" class="px-2.5 py-1.5 rounded-lg ${isCmd || deckEntry ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300' : 'bg-zinc-100 text-obsidian-950'} text-[10px] font-bold active:scale-95">
+          ? `<button disabled class="px-2.5 py-1.5 rounded-lg bg-white/[0.04] text-zinc-500 text-[10px] font-medium cursor-not-allowed">Gesperrt</button>`
+          : `<button onclick="addToDeck('${safeId}')" class="px-2.5 py-1.5 rounded-lg ${isCmd || deckEntry ? 'bg-white/[0.07] border border-white/10 text-zinc-200' : 'bg-zinc-100 text-obsidian-950'} text-[10px] font-bold active:scale-95">
               ${isCmd ? 'CMD' : deckEntry ? `${deckEntry.qty}×` : '+ Deck'}
             </button>`}
       </div>
@@ -1075,7 +1075,7 @@ function renderCollection() {
   _collectionRenderCtx = { activeDeck, commander, deckEntryMap, usageIndex, viewMode: state.viewMode };
   _collectionRenderedCount = Math.min(COLLECTION_PAGE_SIZE, filtered.length);
 
-  container.className = state.viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-2.5' : 'space-y-2';
+  container.className = state.viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-2.5' : 'df-list-group';
   container.innerHTML = filtered.slice(0, _collectionRenderedCount).map(c => renderCollectionCardHtml(c, _collectionRenderCtx)).join('');
   attachCollectionSentinel(container);
 }

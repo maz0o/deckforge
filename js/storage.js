@@ -445,7 +445,7 @@ function saveState({ touchData = true, touchActiveDeck = true } = {}) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (e) {
     if (typeof showToast === 'function') {
-      showToast('Speicher voll – bitte weniger Daten speichern', '⚠️');
+      showToast('Speicher voll – bitte weniger Daten speichern');
     }
   }
   if (touchData && typeof renderSyncStatus === 'function' && document.getElementById('sync-status-badge')) {
@@ -775,7 +775,7 @@ function exportDataJson() {
   if (typeof renderSyncStatus === 'function') renderSyncStatus();
   if (typeof showToast === 'function') {
     const totalCopies = getCollectionTotalCopies(state.collection);
-    showToast(`data.json exportiert (${totalCopies} Karten · ${state.decks.length} Decks)`, '💾');
+    showToast(`data.json exportiert (${totalCopies} Karten · ${state.decks.length} Decks)`);
   }
 }
 
@@ -789,14 +789,14 @@ async function handleDataJsonUpload(event) {
 
     if (state.jsonImportMode === 'replace' || !hasUserData(state)) {
       applyImportedData(normalized, { markClean: true });
-      showToast(`data.json wiederhergestellt (${normalized.collection.length} Karten · ${state.decks.length} Decks)`, '✅');
+      showToast(`data.json wiederhergestellt (${normalized.collection.length} Karten · ${state.decks.length} Decks)`);
     } else {
       const res = mergeImportedDataIntoState(normalized, { markClean: false });
-      showToast(`Smart-Merge: +${res.addedCards} Karten, +${res.addedDecks} Decks (alle bestehenden Decks geschützt!)`, '🤝');
+      showToast(`Smart-Merge: +${res.addedCards} Karten, +${res.addedDecks} Decks (Decks geschützt)`);
     }
     switchTab('collection');
   } catch (err) {
-    showToast(`Ungültige data.json: ${err.message || 'Fehler beim Lesen'}`, '⚠️');
+    showToast(`Ungültige data.json: ${err.message || 'Fehler beim Lesen'}`);
   } finally {
     event.target.value = '';
   }
@@ -815,14 +815,14 @@ function showSyncConflictBanner(remoteNormalized, customMessage) {
 function mergePendingRemoteData() {
   if (!pendingRemotePayload) return;
   const res = mergeImportedDataIntoState(pendingRemotePayload, { markClean: false });
-  showToast(`Server-Stand gemergt (+${res.addedCards} Karten, +${res.addedDecks} Decks)`, '🤝');
+  showToast(`Server-Stand gemergt (+${res.addedCards} Karten, +${res.addedDecks} Decks)`);
 }
 
 function applyPendingRemoteData() {
   if (!pendingRemotePayload) return;
   const count = pendingRemotePayload.collection.length;
   applyImportedData(pendingRemotePayload, { markClean: true });
-  showToast(`Server-Stand 1:1 übernommen (${count} Karten)`, '☁️');
+  showToast(`Server-Stand übernommen (${count} Karten)`);
 }
 
 function dismissSyncConflict() {
@@ -849,7 +849,7 @@ async function syncFromRemoteDataJson({ manual = false } = {}) {
         payload: normalized
       };
       if (typeof renderSyncStatus === 'function') renderSyncStatus();
-      if (manual) showToast('data.json auf dem Server ist noch leer', 'ℹ️');
+      if (manual) showToast('data.json auf dem Server ist noch leer');
       return;
     }
 
@@ -870,14 +870,14 @@ async function syncFromRemoteDataJson({ manual = false } = {}) {
 
     if (!localHasData) {
       applyImportedData(normalized, { markClean: true });
-      showToast(`Aus data.json geladen (${remoteTotal} Karten)`, '☁️');
+      showToast(`Aus data.json geladen (${remoteTotal} Karten)`);
       return;
     }
 
     if (manual) {
       if (remoteTs > 0 && remoteTs === localTs && !isDirty) {
         renderSyncStatus();
-        showToast('Bereits auf dem Stand von data.json', '✅');
+        showToast('Bereits auf dem Stand von data.json');
         return;
       }
       if (isDirty) {
@@ -890,14 +890,14 @@ async function syncFromRemoteDataJson({ manual = false } = {}) {
         return;
       }
       applyImportedData(normalized, { markClean: true });
-      showToast(`Aus data.json aktualisiert (${remoteTotal} Karten)`, '🔄');
+      showToast(`Aus data.json aktualisiert (${remoteTotal} Karten)`);
       return;
     }
 
     if (remoteTs > localTs) {
       if (!isDirty) {
         applyImportedData(normalized, { markClean: true });
-        showToast(`Neuer Stand aus data.json geladen (${remoteTotal} Karten)`, '☁️');
+        showToast(`Neuer Stand aus data.json geladen (${remoteTotal} Karten)`);
       } else {
         renderSyncStatus();
         showSyncConflictBanner(normalized);
@@ -916,7 +916,7 @@ async function syncFromRemoteDataJson({ manual = false } = {}) {
     };
     if (typeof renderSyncStatus === 'function') renderSyncStatus();
     if (manual) {
-      showToast('Keine ./data.json erreichbar (nur über Server/GitHub verfügbar)', '⚠️');
+      showToast('Keine ./data.json erreichbar (nur über Server/GitHub verfügbar)');
     }
   }
 }
