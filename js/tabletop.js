@@ -97,6 +97,8 @@ const tabletopState = {
   fullscreen: false,
   fullscreenMenuOpen: false,
   playerCount: 2, // 1 | 2 | 4
+  startingLife: 40, // 40 (Commander) | 20 (Blitz-Duell)
+  activeMatch: null,
   flipTop: true,
   fxEnabled: true,
   soundEnabled: true,
@@ -105,10 +107,10 @@ const tabletopState = {
   editingPlayerIdx: null,
   player1SyncedFromDeck: false,
   players: [
-    { name: 'Du', colors: ['W', 'B'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, poison: 0, tax: 0, delta: 0 },
-    { name: 'Spieler 2', colors: ['R'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, poison: 0, tax: 0, delta: 0 },
-    { name: 'Spieler 3', colors: ['B'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, poison: 0, tax: 0, delta: 0 },
-    { name: 'Spieler 4', colors: ['U', 'G'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, poison: 0, tax: 0, delta: 0 }
+    { name: 'Du', deckName: '', colors: ['W', 'B'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, poison: 0, tax: 0, delta: 0 },
+    { name: 'Spieler 2', deckName: '', colors: ['R'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, poison: 0, tax: 0, delta: 0 },
+    { name: 'Spieler 3', deckName: '', colors: ['B'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, poison: 0, tax: 0, delta: 0 },
+    { name: 'Spieler 4', deckName: '', colors: ['U', 'G'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, poison: 0, tax: 0, delta: 0 }
   ],
   expandedPlayerExtras: null,
   diceType: 'd20', // 'd20' | 'd6' | 'coin'
@@ -1698,8 +1700,9 @@ function togglePlayerExtras(idx) {
 }
 
 function resetTabletopGame() {
+  const startLp = tabletopState.startingLife || 40;
   tabletopState.players.forEach((p, i) => {
-    p.life = 40;
+    p.life = startLp;
     p.cmdDmg = 0;
     p.poison = 0;
     p.tax = 0;
@@ -1709,7 +1712,7 @@ function resetTabletopGame() {
   tabletopState.expandedPlayerExtras = null;
   tabletopState.highRollResults = null;
   renderTabletop();
-  showToast('Alle Spieler auf 40 Leben zurückgesetzt');
+  showToast(`Alle Spieler auf ${startLp} Leben zurückgesetzt`);
 }
 
 // ==========================================
@@ -2403,12 +2406,15 @@ function renderTabletop() {
               `).join('')}
             </div>
             <div class="grid grid-cols-2 gap-1.5">
-              <button onclick="resetTabletopGame(); toggleFullscreenHub();" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-100 active:scale-95">Reset 40</button>
+              ${tabletopState.activeMatch
+                ? `<button onclick="toggleFullscreenHub(); openFinishMatchModal();" class="col-span-2 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-xs font-bold text-emerald-200 active:scale-95">✓ Partie beenden & Sieger speichern</button>`
+                : `<button onclick="toggleFullscreenHub(); openStartMatchModal();" class="col-span-2 py-2.5 rounded-xl bg-gold-400/20 border border-gold-400/50 text-xs font-bold text-gold-200 active:scale-95">▶ Spiel starten (Statistik)</button>`}
+              <button onclick="toggleFullscreenHub(); openStatsModal();" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-100 active:scale-95">Statistik</button>
               <button onclick="setTabletopMode('dice')" class="py-2 rounded-xl bg-gold-400/18 border border-gold-400/45 text-xs font-semibold text-gold-200 active:scale-95">3D-Würfel</button>
+              <button onclick="resetTabletopGame(); toggleFullscreenHub();" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-100 active:scale-95">Reset ${tabletopState.startingLife || 40}</button>
               <button onclick="toggleTabletopFlip()" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-200 active:scale-95">↻ Gegenüber: ${tabletopState.flipTop ? 'An' : 'Aus'}</button>
               <button onclick="toggleTabletopFx()" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-200 active:scale-95">FX: ${tabletopState.fxEnabled ? 'An' : 'Aus'}</button>
               <button onclick="toggleTabletopSound()" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-200 active:scale-95">Ton: ${tabletopState.soundEnabled ? 'An' : 'Aus'}</button>
-              <button onclick="toggleTabletopWakeLock()" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-200 active:scale-95">Wach: ${tabletopState.wakeLockEnabled ? 'An' : 'Aus'}</button>
             </div>
             <button onclick="toggleTabletopFullscreen()" class="w-full py-2.5 rounded-xl bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-[0.99]">
               Vollbild beenden
@@ -2439,14 +2445,18 @@ function renderTabletop() {
               }">${n === 1 ? 'Solo' : `${n} Spieler`}</button>
             `).join('')}
           </div>
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            ${tabletopState.activeMatch
+              ? `<button onclick="openFinishMatchModal()" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-[11px] font-bold text-emerald-200 active:scale-95">✓ Beenden</button>`
+              : `<button onclick="openStartMatchModal()" class="px-2.5 py-1 rounded-lg bg-gold-400/20 border border-gold-400/45 text-[11px] font-semibold text-gold-200 active:scale-95">▶ Spiel starten</button>`}
+            <button onclick="openStatsModal()" class="px-2.5 py-1 rounded-lg bg-black/45 border border-white/15 text-[11px] font-semibold text-zinc-200 active:scale-95">Statistik</button>
             ${count > 1 ? `
               <button onclick="toggleTabletopFlip()" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
                 tabletopState.flipTop ? 'bg-gold-400/20 border-gold-400/40 text-gold-300' : 'bg-black/45 border-white/15 text-zinc-300'
-              }">↻ Gegenüber</button>
+              }">↻</button>
             ` : ''}
-            <button onclick="resetTabletopGame()" class="px-2.5 py-1 rounded-lg bg-black/45 border border-white/15 text-[11px] font-semibold text-zinc-200 active:scale-95">Reset 40</button>
-            <button onclick="toggleTabletopFullscreen()" class="px-2.5 py-1 rounded-lg bg-gold-400/20 border border-gold-400/45 text-[11px] font-semibold text-gold-200 active:scale-95">⛶ Vollbild</button>
+            <button onclick="resetTabletopGame()" class="px-2.5 py-1 rounded-lg bg-black/45 border border-white/15 text-[11px] font-semibold text-zinc-200 active:scale-95">Reset ${tabletopState.startingLife || 40}</button>
+            <button onclick="toggleTabletopFullscreen()" class="px-2.5 py-1 rounded-lg bg-zinc-100 text-obsidian-950 text-[11px] font-bold active:scale-95">⛶ Vollbild</button>
           </div>
         </div>
 

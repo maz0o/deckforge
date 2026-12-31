@@ -2782,6 +2782,7 @@ window.addEventListener('keydown', (e) => {
 // Init
 window.addEventListener('DOMContentLoaded', () => {
   renderAllViews();
+  if (typeof renderTradeSummaryCard === 'function') renderTradeSummaryCard();
   syncFromRemoteDataJson({ manual: false });
 
   // Service Worker nur über http(s) registrieren (nicht bei lokalem file://)

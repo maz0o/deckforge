@@ -25,6 +25,7 @@ function makeDefaultState() {
     collection: [], // Array of card objects
     decks: [firstDeck],
     activeDeckId: firstDeck.id,
+    matchHistory: [], // Array of played tabletop matches for friend stats
     meta: {
       updatedAt: null,
       lastSyncedAt: null,
@@ -416,6 +417,7 @@ function loadState() {
       collection,
       decks,
       activeDeckId,
+      matchHistory: Array.isArray(parsed.matchHistory) ? parsed.matchHistory : [],
       meta: { ...defaults.meta, ...(parsed.meta || {}) },
       filters: { ...defaults.filters, ...(parsed.filters || {}) },
       csvImportMode: parsed.csvImportMode === 'add' ? 'add' : 'sync',
@@ -498,7 +500,8 @@ function buildExportPayload(updatedAt = state.meta?.updatedAt || new Date().toIS
     updatedAt,
     activeDeckId: active.id,
     collection: state.collection,
-    decks: state.decks
+    decks: state.decks,
+    matchHistory: Array.isArray(state.matchHistory) ? state.matchHistory : []
   };
 }
 
@@ -556,7 +559,8 @@ function validateAndNormalizeDataPayload(raw) {
     updatedAt,
     activeDeckId,
     collection,
-    decks
+    decks,
+    matchHistory: Array.isArray(raw.matchHistory) ? raw.matchHistory : []
   };
 }
 
@@ -675,6 +679,15 @@ function mergeImportedDataIntoState(normalized, { markClean = false } = {}) {
     state.activeDeckId = state.decks[0].id;
   }
 
+  // Match-Historie duplikatfrei vereinen
+  if (Array.isArray(normalized.matchHistory) && normalized.matchHistory.length > 0) {
+    const existingIds = new Set((state.matchHistory || []).map(m => m.id));
+    state.matchHistory = [
+      ...(state.matchHistory || []),
+      ...normalized.matchHistory.filter(m => m && m.id && !existingIds.has(m.id))
+    ].sort((a, b) => parseTimestamp(b.date) - parseTimestamp(a.date));
+  }
+
   simLibrary = [];
   simHand = [];
 
@@ -701,6 +714,7 @@ function applyImportedData(normalized, { markClean = true } = {}) {
   state.activeDeckId = normalized.activeDeckId && state.decks.some(d => d.id === normalized.activeDeckId)
     ? normalized.activeDeckId
     : state.decks[0].id;
+  state.matchHistory = Array.isArray(normalized.matchHistory) ? normalized.matchHistory : [];
   simLibrary = [];
   simHand = [];
 
