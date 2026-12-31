@@ -2068,8 +2068,86 @@ function renderDeckDoctor(audit) {
   }
 }
 
+function toggleAnalysisDeckPicker() {
+  document.getElementById('analysis-deck-picker-menu')?.classList.toggle('hidden');
+}
+
+function selectDeckInAnalysis(deckId) {
+  if (!deckId || !state.decks.some(d => d.id === deckId)) return;
+  state.activeDeckId = deckId;
+  simLibrary = [];
+  simHand = [];
+  saveState({ touchData: false });
+  document.getElementById('analysis-deck-picker-menu')?.classList.add('hidden');
+  renderAllViews();
+}
+
+function renderAnalysisActiveDeckBar(deck) {
+  const bar = document.getElementById('analysis-active-deck-bar');
+  if (!bar || !deck) return;
+
+  const cmd = deck.commanderId ? getCardById(deck.commanderId) : null;
+  const count = getDeckCount(deck);
+  const target = getDeckTargetSize(deck);
+  const colors = inferDeckColorsFast(deck, cmd);
+  const hasMultiple = state.decks.length > 1;
+  const artUrl = pickDeckArtworkUrl(deck, cmd);
+  const sub = cmd ? cmd.name.split(',')[0] : target === 60 ? '60-Karten Duell' : 'Kein Commander';
+
+  const menuItems = hasMultiple ? state.decks.map(d => {
+    const isAct = d.id === deck.id;
+    const dCmd = d.commanderId ? getCardById(d.commanderId) : null;
+    const dCount = getDeckCount(d);
+    const dTarget = getDeckTargetSize(d);
+    const dCols = inferDeckColorsFast(d, dCmd);
+    return `
+      <button onclick="selectDeckInAnalysis('${escapeAttr(d.id)}')" class="df-list-row w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left transition ${isAct ? 'bg-white/[0.04]' : ''}">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-1.5 h-1.5 rounded-full shrink-0 ${isAct ? 'bg-gold-400' : 'bg-transparent'}"></span>
+          <div class="min-w-0">
+            <p class="text-xs font-semibold ${isAct ? 'text-zinc-50' : 'text-zinc-300'} truncate">${escapeHtml(d.name)}</p>
+            <p class="text-[10px] text-zinc-500 truncate">${escapeHtml(dCmd ? dCmd.name.split(',')[0] : dTarget === 60 ? '60-Karten Duell' : 'Kein Commander')}</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="flex items-center gap-0.5 scale-90">${renderIdentityPips(dCols)}</span>
+          <span class="text-[11px] text-zinc-400 tabular-nums">${dCount}/${dTarget}</span>
+        </div>
+      </button>
+    `;
+  }).join('') : '';
+
+  bar.innerHTML = `
+    <div class="space-y-1.5">
+      <div ${hasMultiple ? 'onclick="toggleAnalysisDeckPicker()"' : `onclick="openDeckDetail('${escapeAttr(deck.id)}'); switchTab('deck');"`} class="df-card rounded-xl px-3 py-2.5 flex items-center justify-between gap-2.5 cursor-pointer active:scale-[0.99] transition">
+        <div class="flex items-center gap-2.5 min-w-0">
+          ${artUrl
+            ? `<img src="${escapeAttr(artUrl)}" alt="" class="w-9 h-9 rounded-lg object-cover shrink-0 bg-obsidian-950 ring-1 ring-white/10" style="object-position:center 22%;" />`
+            : `<div class="w-9 h-9 rounded-lg bg-obsidian-950 border border-white/10 shrink-0 flex items-center justify-center"><span class="flex items-center gap-0.5 scale-75">${renderIdentityPips(colors)}</span></div>`}
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] uppercase tracking-wider font-semibold text-zinc-500">Aktives Deck</span>
+              <span class="text-[10px] text-zinc-500 tabular-nums">· ${count}/${target}</span>
+            </div>
+            <p class="text-[13px] font-bold text-zinc-100 truncate leading-tight">${escapeHtml(deck.name)}</p>
+            <p class="text-[11px] text-zinc-400 truncate">${escapeHtml(sub)}</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="flex items-center gap-0.5 scale-90">${renderIdentityPips(colors)}</span>
+          ${hasMultiple ? `
+            <span class="px-2 py-1 rounded-lg bg-white/[0.05] border border-white/10 text-[10px] font-semibold text-zinc-300">Wechseln ▾</span>
+          ` : ''}
+        </div>
+      </div>
+      ${hasMultiple ? `<div id="analysis-deck-picker-menu" class="hidden df-list-group">${menuItems}</div>` : ''}
+    </div>
+  `;
+}
+
 function renderAnalysis() {
   const deck = getActiveDeck();
+  renderAnalysisActiveDeckBar(deck);
   const items = getDeckItemsWithCommander();
   const audit = runDeckAudit(getActiveDeckContext());
 
