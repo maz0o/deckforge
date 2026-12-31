@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="DeckForge" />
+  <meta name="theme-color" content="#0b0c10" />
+  <title>DeckForge – Commander Deck-Builder</title>
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+          colors: {
+            obsidian: {
+              950: '#0b0c10',
+              900: '#13151c',
+              850: '#1a1d26',
+              800: '#232735'
+            },
+            gold: {
+              300: '#ebd08f',
+              400: '#d4a853',
+              500: '#b88b35'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body class="bg-obsidian-950 text-zinc-100 antialiased min-h-screen select-none">
+
+  <!-- Toast -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-200 max-w-[92vw]" style="top: max(1rem, env(safe-area-inset-top));">
+    <div id="toast-inner" class="px-4 py-2.5 rounded-xl bg-obsidian-800/95 backdrop-blur-md border border-white/15 shadow-2xl text-xs font-medium text-zinc-100 flex items-center gap-2">
+      <span id="toast-icon" class="text-gold-400"></span>
+      <span id="toast-text">Gespeichert</span>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 bg-obsidian-950/90 backdrop-blur-xl border-b border-white/[0.08] pt-safe px-4 pb-3">
+    <div class="max-w-3xl mx-auto flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-obsidian-900 border border-gold-400/30 flex items-center justify-center shrink-0">
+          <svg class="w-4 h-4 text-gold-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L3.5 7v10L12 22l8.5-5V7L12 2z"/>
+            <circle cx="12" cy="12" r="2.5" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm font-bold tracking-tight leading-tight">DeckForge</h1>
+          <p id="header-subtitle" class="text-[11px] text-zinc-400 leading-tight truncate">0 Karten · 1 Deck</p>
+        </div>
+      </div>
+
+      <button onclick="switchTab('deck')" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-obsidian-900 border border-white/10 active:scale-95 transition shrink-0">
+        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400" id="header-deck-dot"></span>
+        <span class="text-xs font-semibold tabular-nums text-zinc-200" id="header-deck-count">0 / 100</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Hauptinhalt -->
+  <main class="max-w-3xl mx-auto px-4 pt-4 pb-content">
+
+    <!-- Sync-Banner (nur sichtbar bei Konflikt mit ./data.json) -->
+    <div id="sync-conflict-banner" class="hidden mb-4 rounded-2xl bg-amber-500/10 border border-amber-400/30 p-3.5 space-y-2.5">
+      <div class="flex items-start justify-between gap-2">
+        <div class="space-y-0.5">
+          <p class="text-xs font-semibold text-amber-200">Neuere data.json verfügbar</p>
+          <p id="sync-conflict-text" class="text-[11px] text-zinc-300 leading-relaxed"></p>
+        </div>
+        <button onclick="dismissSyncConflict()" class="text-zinc-400 hover:text-zinc-200 text-xs font-bold px-1.5 py-0.5">✕</button>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button onclick="mergePendingRemoteData()" class="flex-1 py-2 rounded-lg bg-emerald-600/25 border border-emerald-400/40 text-emerald-200 text-xs font-semibold active:scale-95 transition">
+          Smart-Merge
+        </button>
+        <button onclick="applyPendingRemoteData()" class="px-3 py-2 rounded-lg bg-amber-500/20 border border-amber-400/35 text-amber-200 text-xs font-semibold active:scale-95 transition">
+          1:1 Übernehmen
+        </button>
+        <button onclick="dismissSyncConflict()" class="px-3 py-2 rounded-lg bg-obsidian-900 border border-white/10 text-zinc-300 text-xs font-medium active:scale-95 transition">
+          Behalten
+        </button>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- TAB 1: SAMMLUNG                            -->
+    <!-- ========================================== -->
+    <section id="tab-collection" class="view-section active space-y-3">
+      <!-- Suche & kompakte Filter -->
+      <div class="space-y-2.5">
+        <div class="flex gap-2">
+          <div class="relative flex-1">
+            <svg class="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+            </svg>
+            <input
+              id="search-input"
+              type="text"
+              placeholder="Karte, Typ oder Effekt suchen..."
+              oninput="renderCollection()"
+              class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-obsidian-900 border border-white/10 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-gold-400/60 transition"
+            />
+          </div>
+          <div class="flex items-center bg-obsidian-900 border border-white/10 rounded-xl p-0.5 shrink-0">
+            <button id="view-list-btn" onclick="setViewMode('list')" class="px-2.5 py-2 rounded-lg text-xs font-medium bg-obsidian-800 text-zinc-100 transition">Liste</button>
+            <button id="view-grid-btn" onclick="setViewMode('grid')" class="px-2.5 py-2 rounded-lg text-xs font-medium text-zinc-400 transition">Grid</button>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+          <button onclick="openCommanderFinder()" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold border transition active:scale-95 bg-gold-400/15 border-gold-400/40 text-gold-300">
+            Commander-Finder
+          </button>
+          <button id="filter-commander-btn" onclick="toggleFilter('onlyCommanders')" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition active:scale-95 bg-obsidian-900 border-white/10 text-zinc-300">
+            Legale Commander
+          </button>
+          <button id="filter-identity-btn" onclick="toggleFilter('matchIdentity')" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition active:scale-95 bg-obsidian-900 border-white/10 text-zinc-300">
+            Deck-Farben
+          </button>
+          <button id="filter-synergy-btn" onclick="toggleFilter('onlySynergy')" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition active:scale-95 bg-obsidian-900 border-white/10 text-zinc-300">
+            Nur Synergie
+          </button>
+          <button id="sort-synergy-btn" onclick="toggleSortBySynergy()" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition active:scale-95 bg-obsidian-900 border-white/10 text-zinc-300">
+            Sort: Top Synergie
+          </button>
+        </div>
+      </div>
+
+      <!-- Aktiver Commander-Kontext (eine ruhige Zeile) -->
+      <div id="identity-banner" class="hidden px-3 py-2 rounded-xl bg-obsidian-900 border border-white/[0.08] flex items-center justify-between text-xs">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-zinc-400 truncate">Aktiv: <strong id="identity-deck-name" class="text-zinc-200 font-semibold"></strong></span>
+          <span id="identity-pips" class="flex items-center gap-1 shrink-0"></span>
+        </div>
+        <span id="collection-match-count" class="text-zinc-400 font-medium tabular-nums shrink-0">0 Treffer</span>
+      </div>
+
+      <!-- Karten-Container -->
+      <div id="collection-container" class="space-y-2"></div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- TAB 2: DECK-BUILDER (HAUPTARBEITSPLATZ)    -->
+    <!-- ========================================== -->
+    <section id="tab-deck" class="view-section space-y-3.5">
+      <!-- Deck-Switcher Zeile (schlank, einzeilig) -->
+      <div class="space-y-2">
+        <div class="flex items-center gap-2">
+          <div id="deck-switcher-pills" class="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+          <button onclick="createNewDeck()" title="Neues Deck" class="shrink-0 w-8 h-8 rounded-lg bg-obsidian-900 border border-white/10 hover:border-white/20 text-zinc-200 flex items-center justify-center active:scale-95 transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <div id="deck-rename-bar" class="hidden flex gap-2">
+          <input
+            id="deck-rename-input"
+            type="text"
+            placeholder="Deckname eingeben..."
+            onkeydown="if(event.key==='Enter') saveActiveDeckName()"
+            class="flex-1 px-3 py-1.5 rounded-lg bg-obsidian-900 border border-white/15 text-xs text-zinc-100 focus:outline-none focus:border-gold-400/60"
+          />
+          <button onclick="saveActiveDeckName()" class="px-3 py-1.5 rounded-lg bg-zinc-100 text-obsidian-950 text-xs font-semibold active:scale-95">Speichern</button>
+          <button onclick="toggleDeckRenameBar()" class="px-2.5 py-1.5 rounded-lg bg-obsidian-900 border border-white/10 text-zinc-400 text-xs">Abbrechen</button>
+        </div>
+      </div>
+
+      <!-- Kompakter Commander-Hero mit dynamischer Deck-Atmosphäre -->
+      <div id="deck-commander-card" class="df-card df-hero-surface rounded-2xl p-3.5 space-y-3">
+        <div id="deck-hero-backdrop" class="df-hero-backdrop opacity-0">
+          <div id="deck-hero-art" class="df-hero-art"></div>
+          <div id="deck-hero-aura" class="df-hero-aura"></div>
+          <div class="df-hero-fade"></div>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-semibold uppercase tracking-widest text-gold-400">Commander</span>
+          <div class="flex items-center gap-1.5">
+            <button onclick="toggleDeckRenameBar()" class="text-[11px] text-zinc-400 hover:text-zinc-200 px-2 py-0.5 rounded-md bg-white/[0.04]">Umbenennen</button>
+            <button onclick="openCommanderFinder()" class="text-[11px] font-medium text-gold-300 hover:text-gold-200 px-2.5 py-0.5 rounded-md bg-gold-400/12 border border-gold-400/30 active:scale-95 transition">Auto-Finder</button>
+            <button onclick="clearCommander()" id="btn-clear-commander" class="hidden text-[11px] text-zinc-400 hover:text-zinc-200 px-2 py-0.5 rounded-md bg-white/[0.04]">Wechseln</button>
+            <button onclick="deleteActiveDeck()" id="btn-delete-deck" class="hidden text-[11px] text-red-400/80 hover:text-red-300 px-2 py-0.5 rounded-md bg-red-500/10">Löschen</button>
+          </div>
+        </div>
+        <div id="deck-commander-content"></div>
+
+        <!-- Aufklappbarer Spielplan direkt in der Commander-Karte -->
+        <div id="deck-guide-wrapper" class="hidden pt-2.5 border-t border-white/[0.07]">
+          <button onclick="toggleDeckGuide()" class="w-full flex items-center justify-between text-left">
+            <span class="text-xs font-medium text-zinc-300">Spielplan: <strong id="deck-guide-archetype" class="text-zinc-100"></strong></span>
+            <span id="deck-guide-chevron" class="text-[11px] text-zinc-400">Details ▾</span>
+          </button>
+          <div id="deck-guide-content" class="hidden pt-2.5 space-y-2.5"></div>
+        </div>
+      </div>
+
+      <!-- Eine einzige, interaktive Deck-Balance-Leiste (Tippen öffnet direkt den passenden Karten-Picker!) -->
+      <div class="df-card rounded-2xl p-3.5 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-baseline gap-2">
+            <span class="text-base font-bold tabular-nums" id="deck-progress-text">0 / 100</span>
+            <button onclick="openDeckDoctorFromDeck()" id="deck-health-pill" class="text-[11px] font-semibold text-zinc-400 hover:text-zinc-200 transition">Score —</button>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button onclick="openHandSimulatorFromDeck()" class="px-2.5 py-1.5 rounded-lg bg-obsidian-850 border border-white/10 text-[11px] font-medium text-zinc-200 active:scale-95 transition">Testzug</button>
+            <button onclick="copyAIPrompt()" class="px-2.5 py-1.5 rounded-lg bg-obsidian-850 border border-white/10 text-[11px] font-medium text-zinc-200 active:scale-95 transition">KI-Prompt</button>
+            <button onclick="exportDecklist()" class="px-2.5 py-1.5 rounded-lg bg-obsidian-850 border border-white/10 text-[11px] font-medium text-zinc-200 active:scale-95 transition">Export</button>
+          </div>
+        </div>
+
+        <div class="w-full h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
+          <div id="deck-progress-bar" class="h-full bg-gold-400 transition-all duration-300" style="width: 0%"></div>
+        </div>
+
+        <!-- Tippe auf eine Kategorie, um direkt passende Karten aus deiner Sammlung hinzuzufügen -->
+        <div id="deck-checklist-compact" class="grid grid-cols-4 gap-1.5"></div>
+
+        <!-- Illegale-Karten-Warnung (nur wenn nötig) -->
+        <div id="deck-illegal-alert" class="hidden pt-2 border-t border-white/[0.07] flex items-center justify-between gap-2">
+          <span id="deck-illegal-text" class="text-[11px] text-red-300 font-medium"></span>
+          <button onclick="removeIllegalCardsFromDeck()" class="px-2.5 py-1 rounded-lg bg-red-500/20 border border-red-500/35 text-red-200 text-[10px] font-semibold shrink-0 active:scale-95">Entfernen</button>
+        </div>
+
+        <!-- Hauptaktion: Direkt im Deck-Tab Karten aus der Sammlung hinzufügen (kein Hin-und-Her!) -->
+        <button onclick="openDeckPicker('all')" class="w-full py-2.5 rounded-xl bg-zinc-100 hover:bg-white text-obsidian-950 text-xs font-bold active:scale-[0.99] transition flex items-center justify-center gap-1.5">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Karten aus Sammlung hinzufügen</span>
+        </button>
+      </div>
+
+      <!-- Sub-Navigation im Deck-Tab: Deckliste vs. Wants -->
+      <div class="df-segmented grid-cols-2">
+        <button id="deck-sub-cards-btn" onclick="setDeckSubTab('cards')" class="df-seg-btn active">Deckliste</button>
+        <button id="deck-sub-wants-btn" onclick="setDeckSubTab('wants')" class="df-seg-btn">Merkliste (Wants)</button>
+      </div>
+
+      <!-- Sub-View: Gruppierte Deckliste -->
+      <div id="deck-sub-cards" class="subview-section active space-y-3">
+        <div id="deck-list-container" class="space-y-3"></div>
+      </div>
+
+      <!-- Sub-View: Merkliste (Wants) -->
+      <div id="deck-sub-wants" class="subview-section">
+        <div class="df-card rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold">Fehlt noch (Wants)</h3>
+              <p class="text-[11px] text-zinc-400">Vorgemerkte Karten für dieses Deck</p>
+            </div>
+            <button onclick="copyWantsList()" class="px-2.5 py-1.5 rounded-lg bg-obsidian-850 border border-white/10 text-[11px] font-medium text-zinc-200 active:scale-95 transition shrink-0">
+              Kopieren
+            </button>
+          </div>
+          <div class="flex gap-2">
+            <input
+              id="want-input"
+              type="text"
+              placeholder="z. B. Sol Ring, Arcane Signet..."
+              onkeydown="if(event.key==='Enter') addWantCard()"
+              class="flex-1 px-3 py-2 rounded-xl bg-obsidian-950 border border-white/10 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-gold-400/60 transition"
+            />
+            <button onclick="addWantCard()" class="px-3.5 py-2 rounded-xl bg-zinc-100 text-obsidian-950 active:scale-95 text-xs font-bold shrink-0 transition">
+              Merken
+            </button>
+          </div>
+          <div id="wants-list-container" class="space-y-1.5"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- TAB 3: ANALYSE (MIT SEGMENTED CONTROL)     -->
+    <!-- ========================================== -->
+    <section id="tab-analysis" class="view-section space-y-4">
+      <!-- iOS Segmented Control statt 9 Boxen untereinander -->
+      <div class="df-segmented grid-cols-3">
+        <button id="analysis-sub-doctor-btn" onclick="setAnalysisSubTab('doctor')" class="df-seg-btn active">Deck-Doktor</button>
+        <button id="analysis-sub-overview-btn" onclick="setAnalysisSubTab('overview')" class="df-seg-btn">Übersicht</button>
+        <button id="analysis-sub-sim-btn" onclick="setAnalysisSubTab('sim')" class="df-seg-btn">Testzug</button>
+      </div>
+
+      <!-- SUB-TAB 1: DECK-DOKTOR -->
+      <div id="analysis-sub-doctor" class="subview-section active space-y-3.5">
+        <div id="deck-doctor-card" class="df-card rounded-2xl p-4 space-y-4">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h2 class="text-sm font-bold">Deck-Doktor</h2>
+              <p class="text-[11px] text-zinc-400 mt-0.5">Prüft Balance, Kurve, Anti-Synergien, Cuts & Sammlungs-Tipps</p>
+            </div>
+            <span id="doctor-score-badge" class="shrink-0 px-2.5 py-1 rounded-lg bg-obsidian-950 border border-white/10 text-xs font-bold tabular-nums text-zinc-300">0 / 100</span>
+          </div>
+
+          <div id="doctor-findings-container" class="space-y-2"></div>
+
+          <!-- Cut-Kandidaten -->
+          <div id="doctor-cuts-section" class="hidden space-y-2 pt-3 border-t border-white/[0.08]">
+            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-red-300/90">Kürzungs-Kandidaten (Cuts)</h3>
+            <div id="doctor-cuts-container" class="space-y-2"></div>
+          </div>
+
+          <!-- Sammlungs-Vorschläge -->
+          <div id="doctor-upgrades-section" class="hidden space-y-2 pt-3 border-t border-white/[0.08]">
+            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300/90">Empfehlungen aus deiner Sammlung</h3>
+            <div id="doctor-upgrades-container" class="space-y-2"></div>
+          </div>
+
+          <!-- Aufklappbare Stärken/Schwächen (bei Bedarf) -->
+          <div id="doctor-matchups-section" class="pt-3 border-t border-white/[0.08] space-y-2">
+            <button onclick="toggleMatchupPanel()" class="w-full flex items-center justify-between gap-2 text-left py-0.5">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-xs font-semibold text-zinc-200">Stärken, Schwächen & Matchups</span>
+                <span id="doctor-matchup-counts" class="px-2 py-0.5 rounded-md bg-obsidian-950 border border-white/10 text-[10px] font-medium text-zinc-400">Bei Bedarf</span>
+              </div>
+              <span id="doctor-matchup-chevron" class="text-[11px] font-medium text-zinc-400 shrink-0">Anzeigen ▾</span>
+            </button>
+            <div id="doctor-matchup-body" class="hidden space-y-2 pt-1"></div>
+          </div>
+
+          <!-- KI-Prompt für tiefere Kombos -->
+          <div class="pt-3 border-t border-white/[0.08] flex items-center justify-between gap-3">
+            <p class="text-[11px] text-zinc-400 leading-snug">Tiefere Kombos oder Budget-Upgrades per KI prüfen?</p>
+            <button onclick="copyAIPrompt()" class="shrink-0 px-3 py-1.5 rounded-lg bg-obsidian-850 border border-white/15 text-zinc-100 text-xs font-semibold active:scale-95 transition">
+              KI-Prompt kopieren
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-TAB 2: ÜBERSICHT (KURVE, FARBEN, STANDARDLÄNDER, TYPEN) -->
+      <div id="analysis-sub-overview" class="subview-section space-y-3.5">
+        <div class="grid grid-cols-2 gap-3">
+          <div class="df-card rounded-2xl p-3.5">
+            <p class="text-[11px] text-zinc-400 mb-1">Geschätzter Deck-Wert</p>
+            <p id="analysis-total-value" class="text-xl font-bold text-emerald-400 tabular-nums">0,00 €</p>
+          </div>
+          <div class="df-card rounded-2xl p-3.5">
+            <p class="text-[11px] text-zinc-400 mb-1">Ø Mana-Wert (CMC)</p>
+            <p id="analysis-avg-cmc" class="text-xl font-bold text-zinc-100 tabular-nums">0,0</p>
+          </div>
+        </div>
+
+        <!-- Staple-Balance -->
+        <div class="df-card rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Deck-Balance</h2>
+            <span class="text-[11px] text-zinc-500">Richtwerte für 100 Karten</span>
+          </div>
+          <div id="analysis-checklist-container" class="space-y-2.5"></div>
+        </div>
+
+        <!-- Mana-Farben & Standardländer-Rechner -->
+        <div class="df-card rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Mana-Farben (Pips vs. Länder)</h2>
+            <div class="flex items-center gap-2.5 text-[10px] text-zinc-400">
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-400"></span> Pips</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Länder</span>
+            </div>
+          </div>
+          <div id="color-distribution-container" class="space-y-3"></div>
+          <div id="basic-land-recommendation" class="hidden pt-3 border-t border-white/[0.08] space-y-2.5"></div>
+        </div>
+
+        <!-- Mana-Kurve -->
+        <div class="df-card rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Mana-Kurve</h2>
+            <span class="text-[11px] text-zinc-500">ohne Länder</span>
+          </div>
+          <div id="mana-curve-container" class="flex items-end justify-between gap-2 h-32 pt-3 px-1"></div>
+        </div>
+
+        <!-- Kartentypen & Rollen -->
+        <div class="df-card rounded-2xl p-4 space-y-3">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Kartentypen</h2>
+          <div id="type-breakdown-container" class="space-y-2.5"></div>
+        </div>
+
+        <div class="df-card rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Erkannte Rollen</h2>
+            <span class="text-[11px] text-zinc-500">Auto + Manuell</span>
+          </div>
+          <div id="role-breakdown-container" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+        </div>
+      </div>
+
+      <!-- SUB-TAB 3: STARTHAND-SIMULATOR -->
+      <div id="analysis-sub-sim" class="subview-section space-y-3.5">
+        <div id="hand-simulator-card" class="df-card rounded-2xl p-4 space-y-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold">Starthand-Simulator</h2>
+              <p class="text-[11px] text-zinc-400">7 zufällige Karten ohne Commander</p>
+            </div>
+            <div class="flex gap-1.5 shrink-0">
+              <button onclick="drawOpeningHand()" class="px-3 py-1.5 rounded-lg bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-95 transition">
+                Neue Hand
+              </button>
+              <button onclick="drawOneMoreCard()" class="px-3 py-1.5 rounded-lg bg-obsidian-850 border border-white/15 text-zinc-200 text-xs font-semibold active:scale-95 transition">
+                +1 Karte
+              </button>
+            </div>
+          </div>
+          <div id="hand-eval-box" class="hidden df-card-inset rounded-xl px-3 py-2 text-xs text-zinc-200"></div>
+          <div id="hand-cards-container" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <p class="text-xs text-zinc-500 col-span-full">Tippe auf <strong>Neue Hand</strong>, um eine Test-Starthand zu ziehen.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- TAB 4: DATEN (IMPORT & SYNC)               -->
+    <!-- ========================================== -->
+    <section id="tab-import" class="view-section space-y-3.5">
+      <!-- Sync & Backup (data.json) -->
+      <div class="df-card rounded-2xl p-4 space-y-3.5">
+        <div class="flex items-start justify-between gap-3">
+          <div class="space-y-1">
+            <h2 class="text-sm font-bold">Sync & Backup (data.json)</h2>
+            <p class="text-xs text-zinc-400 leading-relaxed">
+              Exportiere Sammlung & alle Decks als <code class="text-zinc-200">data.json</code> ins GitHub-Repo. Beim Start lädt DeckForge <code class="text-zinc-200">./data.json</code> automatisch als Fallback & Sync.
+            </p>
+          </div>
+          <span id="sync-status-badge" class="shrink-0 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-obsidian-850 border border-white/10 text-zinc-300">
+            Lokal
+          </span>
+        </div>
+
+        <div class="df-card-inset rounded-xl p-3 space-y-1.5 text-[11px]">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-zinc-400">Lokaler Stand</span>
+            <span id="sync-local-meta" class="text-zinc-200 font-medium tabular-nums">Noch keine Daten</span>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-zinc-400">Server (./data.json)</span>
+            <span id="sync-remote-meta" class="text-zinc-400 font-medium tabular-nums">Wird geprüft...</span>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <button onclick="exportDataJson()" class="w-full py-2.5 rounded-xl bg-zinc-100 hover:bg-white active:scale-[0.99] text-xs font-bold text-obsidian-950 transition">
+            data.json exportieren
+          </button>
+
+          <div class="grid grid-cols-2 gap-2">
+            <label class="py-2.5 px-3 rounded-xl bg-obsidian-850 hover:bg-obsidian-800 border border-white/10 text-xs font-semibold text-zinc-200 text-center cursor-pointer active:scale-95 transition">
+              <input type="file" id="json-file-input" accept=".json,application/json" class="hidden" onchange="handleDataJsonUpload(event)" />
+              JSON importieren
+            </label>
+            <button onclick="syncFromRemoteDataJson({ manual: true })" class="py-2.5 px-3 rounded-xl bg-obsidian-850 hover:bg-obsidian-800 border border-white/10 text-xs font-semibold text-zinc-200 active:scale-95 transition">
+              ./data.json laden
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ManaBox CSV Upload -->
+      <div class="df-card rounded-2xl p-4 space-y-3.5">
+        <div class="space-y-1">
+          <h2 class="text-sm font-bold">ManaBox CSV-Import</h2>
+          <p class="text-xs text-zinc-400 leading-relaxed">
+            Exportiere deine gesamte Sammlung in ManaBox als CSV. Stückzahlen werden duplikatfrei abgeglichen, bereits geladene Karten bleiben im Cache und deine Decks bleiben geschützt.
+          </p>
+        </div>
+
+        <label class="block w-full rounded-xl border border-dashed border-white/20 hover:border-gold-400/60 bg-obsidian-950/70 p-5 text-center cursor-pointer transition active:scale-[0.99]">
+          <input type="file" id="csv-file-input" accept=".csv,text/csv" class="hidden" onchange="handleCSVUpload(event)" />
+          <svg class="w-6 h-6 text-zinc-400 mx-auto mb-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/>
+          </svg>
+          <p class="text-xs font-semibold text-zinc-200">CSV-Datei auswählen</p>
+          <p class="text-[11px] text-zinc-500 mt-0.5">Name, Set code, Collector number, Scryfall ID, Quantity</p>
+        </label>
+
+        <div id="import-progress" class="hidden df-card-inset rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span id="import-status-text" class="text-zinc-200 font-medium">Lade Kartendaten...</span>
+            <span id="import-status-count" class="text-zinc-400 tabular-nums">0%</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+            <div id="import-progress-bar" class="h-full bg-gold-400 transition-all duration-200" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <button onclick="loadDemoData()" class="w-full py-2.5 rounded-xl bg-obsidian-850 hover:bg-obsidian-800 border border-white/10 active:scale-[0.99] text-xs font-semibold text-zinc-200 transition">
+          Demo-Daten laden (Test-Sammlung)
+        </button>
+      </div>
+
+      <!-- Erweiterte Einstellungen -->
+      <details class="df-card rounded-2xl p-4 group">
+        <summary class="cursor-pointer list-none flex items-center justify-between text-xs font-semibold text-zinc-300">
+          <span>Erweiterte Einstellungen</span>
+          <span class="text-zinc-500 group-open:rotate-180 transition-transform">▾</span>
+        </summary>
+        <div class="pt-4 mt-3 border-t border-white/[0.08] space-y-4">
+          <div class="space-y-1.5">
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">CSV-Import-Modus</p>
+            <div class="flex gap-2">
+              <button id="csv-mode-sync-btn" onclick="setCsvImportMode('sync')" class="flex-1 py-2 px-2.5 rounded-lg text-[11px] font-semibold border transition">
+                Gesamt-Export (Standard)
+              </button>
+              <button id="csv-mode-add-btn" onclick="setCsvImportMode('add')" class="flex-1 py-2 px-2.5 rounded-lg text-[11px] font-semibold border transition">
+                Teil-CSV addieren
+              </button>
+            </div>
+            <p class="text-[11px] text-zinc-500">Nur auf „Teil-CSV addieren“ stellen, wenn eine Datei ausschließlich neu gezogene Karten enthält.</p>
+          </div>
+
+          <div class="space-y-1.5">
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">JSON-Import-Modus</p>
+            <div class="flex gap-2">
+              <button id="json-mode-merge-btn" onclick="setJsonImportMode('merge')" class="flex-1 py-2 px-2.5 rounded-lg text-[11px] font-semibold border transition">
+                Smart-Merge (Standard)
+              </button>
+              <button id="json-mode-replace-btn" onclick="setJsonImportMode('replace')" class="flex-1 py-2 px-2.5 rounded-lg text-[11px] font-semibold border transition">
+                1:1 Ersetzen
+              </button>
+            </div>
+            <p class="text-[11px] text-zinc-500">Smart-Merge schützt bestehende Decks; 1:1 Ersetzen stellt ein Backup exakt wieder her.</p>
+          </div>
+
+          <div class="pt-3 border-t border-white/[0.08] flex items-center justify-between">
+            <div>
+              <h3 class="text-xs font-semibold text-red-400">Alle Daten zurücksetzen</h3>
+              <p class="text-[11px] text-zinc-500">Löscht Sammlung & alle Decks aus localStorage</p>
+            </div>
+            <button onclick="resetApp()" class="px-3 py-1.5 rounded-lg bg-red-500/15 border border-red-500/30 text-red-300 text-xs font-semibold active:scale-95 transition">
+              Löschen
+            </button>
+          </div>
+        </div>
+      </details>
+    </section>
+
+  </main>
+
+  <!-- Bottom Navigation Bar -->
+  <nav class="fixed bottom-0 inset-x-0 z-40 bg-obsidian-950/92 backdrop-blur-xl border-t border-white/[0.08] pb-safe-nav">
+    <div class="max-w-3xl mx-auto grid grid-cols-4 pt-2 px-2">
+      <button onclick="switchTab('collection')" data-tab="collection" class="nav-btn flex flex-col items-center gap-1 py-1 text-zinc-100 transition active:scale-95">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>
+        </svg>
+        <span class="text-[10px] font-medium">Sammlung</span>
+      </button>
+      <button onclick="switchTab('deck')" data-tab="deck" class="nav-btn flex flex-col items-center gap-1 py-1 text-zinc-500 transition active:scale-95">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
+        </svg>
+        <span class="text-[10px] font-medium">Deck</span>
+      </button>
+      <button onclick="switchTab('analysis')" data-tab="analysis" class="nav-btn flex flex-col items-center gap-1 py-1 text-zinc-500 transition active:scale-95">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
+        </svg>
+        <span class="text-[10px] font-medium">Analyse</span>
+      </button>
+      <button onclick="switchTab('import')" data-tab="import" class="nav-btn flex flex-col items-center gap-1 py-1 text-zinc-500 transition active:scale-95">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <span class="text-[10px] font-medium">Daten</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- In-Deck Karten-Picker Sheet (Karten hinzufügen OHNE Tab-Wechsel!) -->
+  <div id="deck-picker-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4" onclick="if(event.target===this) closeDeckPicker()">
+    <div class="w-full max-w-xl rounded-t-3xl sm:rounded-2xl bg-obsidian-900 border border-white/10 p-4 space-y-3 max-h-[88vh] flex flex-col shadow-2xl">
+      <div class="flex items-center justify-between gap-2 shrink-0">
+        <div>
+          <h3 class="text-sm font-bold">Karten ins Deck legen</h3>
+          <p id="picker-subtitle" class="text-[11px] text-zinc-400">Nur farblegale Karten aus deiner Sammlung</p>
+        </div>
+        <button onclick="closeDeckPicker()" class="w-8 h-8 rounded-lg bg-obsidian-850 text-zinc-400 hover:text-zinc-100 flex items-center justify-center active:scale-95">✕</button>
+      </div>
+
+      <input
+        id="picker-search-input"
+        type="text"
+        placeholder="Karte suchen..."
+        oninput="renderDeckPicker()"
+        class="w-full px-3.5 py-2 rounded-xl bg-obsidian-950 border border-white/10 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-gold-400/60 shrink-0"
+      />
+
+      <div id="picker-role-filters" class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar shrink-0"></div>
+
+      <div id="picker-list-container" class="space-y-2 overflow-y-auto flex-1 pr-0.5"></div>
+    </div>
+  </div>
+
+  <!-- Karten-Detail Modal (z-[60], damit es auch über Picker & Commander-Finder öffnet) -->
+  <div id="card-modal" class="fixed inset-0 z-[60] hidden items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4" onclick="if(event.target===this) closeCardModal()">
+    <div class="df-hero-surface w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-obsidian-900 border border-white/10 p-5 space-y-4 max-h-[88vh] overflow-y-auto shadow-2xl">
+      <div id="modal-hero-backdrop" class="df-modal-hero-backdrop">
+        <div id="modal-hero-art" class="df-hero-art"></div>
+        <div id="modal-hero-aura" class="df-hero-aura"></div>
+        <div class="df-hero-fade"></div>
+      </div>
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <img id="modal-img" src="" alt="" onclick="toggleModalCardZoom()" title="Tippen zum Vergrößern" class="w-16 h-[90px] rounded-xl object-cover border border-white/10 shrink-0 bg-obsidian-950 cursor-pointer active:scale-95 transition" />
+          <div class="min-w-0 space-y-1">
+            <h3 id="modal-title" class="text-sm font-bold leading-tight truncate"></h3>
+            <p id="modal-type" class="text-xs text-zinc-400 truncate"></p>
+            <div id="modal-mana" class="flex items-center gap-1"></div>
+            <p id="modal-price" class="text-xs font-semibold text-emerald-400"></p>
+          </div>
+        </div>
+        <button onclick="closeCardModal()" class="w-8 h-8 rounded-lg bg-obsidian-850 text-zinc-400 hover:text-zinc-100 flex items-center justify-center shrink-0 active:scale-95">✕</button>
+      </div>
+
+      <!-- Vergrößerte Kartenansicht (per Tap auf das Kartenbild) -->
+      <div id="modal-img-zoom" class="hidden flex justify-center" onclick="toggleModalCardZoom()">
+        <img id="modal-img-large" src="" alt="" class="w-full max-w-[260px] rounded-2xl border border-white/15 shadow-2xl cursor-pointer" />
+      </div>
+
+      <!-- Synergie-Erklärung -->
+      <div id="modal-synergy-box" class="hidden rounded-xl bg-gold-400/[0.08] border border-gold-400/25 p-3.5 space-y-2">
+        <div class="flex items-center justify-between">
+          <span id="modal-synergy-heading" class="text-[10px] font-bold text-gold-300 uppercase tracking-wider">Commander-Synergie</span>
+          <span id="modal-synergy-stars" class="text-xs font-bold text-gold-400"></span>
+        </div>
+        <p id="modal-synergy-reason" class="text-xs font-semibold text-zinc-100 leading-snug"></p>
+        <p id="modal-synergy-explanation" class="text-xs text-zinc-300 leading-relaxed"></p>
+      </div>
+
+      <!-- Warnbox bei falscher Farbidentität -->
+      <div id="modal-color-warning" class="hidden rounded-xl bg-red-500/10 border border-red-500/30 p-3.5 space-y-1">
+        <span class="text-[10px] font-bold text-red-300 uppercase tracking-wider">Falsche Farbidentität</span>
+        <p id="modal-color-warning-text" class="text-xs text-red-200/90 leading-relaxed"></p>
+      </div>
+
+      <!-- Erkannte Rollen -->
+      <div class="space-y-1.5">
+        <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Automatisch erkannte Rollen</p>
+        <div id="modal-tags" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <!-- Eigene Deck-Rollen (nur sichtbar, wenn Karte im aktiven Deck liegt) -->
+      <div id="modal-manual-tags-wrap" class="hidden space-y-1.5 pt-2 border-t border-white/[0.07]">
+        <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Eigene Rollen-Markierung im Deck</p>
+        <div id="modal-manual-tags" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <!-- Oracle Text -->
+      <div class="df-card-inset rounded-xl p-3.5 space-y-1">
+        <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Kartentext</p>
+        <p id="modal-oracle" class="text-xs text-zinc-300 leading-relaxed whitespace-pre-line"></p>
+      </div>
+
+      <!-- Aktionen -->
+      <div id="modal-actions" class="flex gap-2 pt-1"></div>
+    </div>
+  </div>
+
+  <!-- Commander-Finder & Auto-Deck Modal -->
+  <div id="commander-finder-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4" onclick="if(event.target===this) closeCommanderFinder()">
+    <div class="w-full max-w-xl rounded-t-3xl sm:rounded-2xl bg-obsidian-900 border border-white/10 p-5 space-y-4 max-h-[92vh] overflow-y-auto shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h3 class="text-sm font-bold">Commander-Finder & Auto-Deck</h3>
+          <p class="text-[11px] text-zinc-400 mt-0.5">Analysiert alle legalen Commander deiner Sammlung samt Spielstil & Starter-Deck</p>
+        </div>
+        <button onclick="closeCommanderFinder()" class="w-8 h-8 rounded-lg bg-obsidian-850 text-zinc-400 hover:text-zinc-100 flex items-center justify-center shrink-0 active:scale-95">✕</button>
+      </div>
+
+      <!-- Optionaler Ansichtswechsler: Liste vs. 3D-Karussell -->
+      <div class="df-segmented grid-cols-2">
+        <button id="finder-mode-list-btn" onclick="setFinderViewMode('list')" class="df-seg-btn active">Liste</button>
+        <button id="finder-mode-carousel-btn" onclick="setFinderViewMode('carousel')" class="df-seg-btn">3D-Karussell</button>
+      </div>
+
+      <div id="commander-finder-body" class="space-y-3"></div>
+    </div>
+  </div>
+
+  <script defer src="./js/engine.js"></script>
+  <script defer src="./js/storage.js"></script>
+  <script defer src="./js/scryfall.js"></script>
+  <script defer src="./js/app.js"></script>
+</body>
+</html>

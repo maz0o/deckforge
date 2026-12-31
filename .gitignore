@@ -1,0 +1,6 @@
+# macOS & Editor
+.DS_Store
+Thumbs.db
+
+# Alter Single-File-Prototyp (lokales Backup)
+deckforge_mtg_commander_deck_builder.html

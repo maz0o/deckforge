@@ -1,0 +1,313 @@
+/* ==========================================
+   DECKFORGE DESIGN SYSTEM (Calm Obsidian UI)
+   ========================================== */
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --bg-canvas: #0b0c10;
+  --bg-surface: #13151c;
+  --bg-elevated: #1a1d26;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --accent-gold: #d4a853;
+}
+
+html, body {
+  background-color: var(--bg-canvas);
+  color: #f4f4f6;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+.pt-safe {
+  padding-top: max(0.85rem, var(--sat));
+}
+
+.pb-safe-nav {
+  padding-bottom: max(0.5rem, var(--sab));
+}
+
+.pb-content {
+  padding-bottom: calc(5.5rem + var(--sab));
+}
+
+/* Surfaces */
+.df-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.df-card-inset {
+  background-color: #0e1016;
+  border: 1px solid var(--border-subtle);
+}
+
+/* Subtile Scrollbar */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Smooth Tab & Sub-Tab Transitions */
+.view-section,
+.subview-section {
+  display: none;
+  animation: fadeIn 0.16s ease-out;
+}
+.view-section.active,
+.subview-section.active {
+  display: block;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* iOS Segmented Control */
+.df-segmented {
+  display: grid;
+  padding: 3px;
+  border-radius: 14px;
+  background-color: #13151c;
+  border: 1px solid var(--border-subtle);
+}
+.df-seg-btn {
+  padding: 7px 10px;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #8e93a4;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.df-seg-btn.active {
+  background-color: #232735;
+  color: #f4f4f6;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Mana Pips */
+.mana-pip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 9999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+}
+.pip-W { background: #f3eed8; color: #1f2937; }
+.pip-U { background: #3b82f6; color: #ffffff; }
+.pip-B { background: #262933; color: #e4e4e7; border: 1px solid #4b5060; }
+.pip-R { background: #dc4c4c; color: #ffffff; }
+.pip-G { background: #2e9e5b; color: #052212; }
+.pip-C { background: #6b7080; color: #fafafa; }
+
+/* Elegante, ruhige Rollen-Chips */
+.role-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+  border: 1px solid transparent;
+}
+.role-chip svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  opacity: 0.92;
+}
+.role-ramp { background: rgba(46, 158, 91, 0.14); color: #7ee2a8; border-color: rgba(46, 158, 91, 0.28); }
+.role-draw { background: rgba(59, 130, 246, 0.14); color: #93c5fd; border-color: rgba(59, 130, 246, 0.28); }
+.role-removal { background: rgba(220, 76, 76, 0.14); color: #fca5a5; border-color: rgba(220, 76, 76, 0.28); }
+.role-boardwipe { background: rgba(217, 119, 6, 0.16); color: #fcd34d; border-color: rgba(217, 119, 6, 0.30); }
+.role-protection { background: rgba(168, 85, 247, 0.14); color: #d8b4fe; border-color: rgba(168, 85, 247, 0.28); }
+.role-finisher { background: rgba(212, 168, 83, 0.16); color: #f0cf85; border-color: rgba(212, 168, 83, 0.32); }
+.role-synergy { background: rgba(212, 168, 83, 0.14); color: #e8c675; border-color: rgba(212, 168, 83, 0.30); }
+.role-neutral { background: rgba(255, 255, 255, 0.06); color: #a8adbd; border-color: rgba(255, 255, 255, 0.10); }
+
+/* Dezente Hero-Atmosphäre (Deck-Commander-Card & Karten-Modal-Header) */
+.df-hero-surface {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.df-hero-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  transition: opacity 0.35s ease;
+}
+.df-hero-art {
+  position: absolute;
+  inset: -20px;
+  background-size: cover;
+  background-position: center 22%;
+  filter: blur(26px) saturate(1.25) brightness(0.32);
+  transform: scale(1.15);
+  transition: background-image 0.35s ease;
+}
+.df-hero-aura {
+  position: absolute;
+  inset: 0;
+  opacity: 0.78;
+  transition: background 0.4s ease;
+}
+.df-hero-fade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgba(19, 21, 28, 0.28) 0%, rgba(19, 21, 28, 0.78) 65%, rgba(19, 21, 28, 0.96) 100%);
+}
+.df-modal-hero-backdrop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 155px;
+  pointer-events: none;
+  z-index: -1;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.95) 25%, transparent 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.95) 25%, transparent 100%);
+}
+
+/* ==========================================
+   3D COMMANDER KARUSSELL & MAGIC-BÜHNE
+   ========================================== */
+.df-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #090a0f;
+  isolation: isolate;
+}
+
+.df-stage-art {
+  position: absolute;
+  inset: -24px;
+  background-size: cover;
+  background-position: center 22%;
+  filter: blur(32px) saturate(1.35) brightness(0.42);
+  transform: scale(1.18);
+  transition: background-image 0.35s ease, opacity 0.35s ease;
+  z-index: -3;
+}
+
+.df-stage-aura {
+  position: absolute;
+  inset: 0;
+  transition: background 0.4s ease;
+  z-index: -2;
+  pointer-events: none;
+}
+
+.df-stage-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 35%, transparent 25%, rgba(9, 10, 15, 0.78) 85%),
+    linear-gradient(to bottom, rgba(9, 10, 15, 0.25) 0%, rgba(9, 10, 15, 0.08) 45%, rgba(9, 10, 15, 0.92) 100%);
+  z-index: -1;
+  pointer-events: none;
+}
+
+.df-carousel-viewport {
+  position: relative;
+  height: 295px;
+  perspective: 1100px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.df-carousel-card {
+  position: absolute;
+  width: 178px;
+  aspect-ratio: 240 / 336;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #13151c;
+  transform-style: preserve-3d;
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s ease, box-shadow 0.32s ease, filter 0.32s ease;
+  cursor: pointer;
+  will-change: transform, opacity;
+}
+
+.df-carousel-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.df-carousel-card.is-center {
+  box-shadow:
+    0 24px 55px rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(212, 168, 83, 0.55),
+    0 0 34px rgba(212, 168, 83, 0.16);
+}
+
+.df-carousel-card.is-side {
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.12);
+  filter: brightness(0.68) saturate(0.85);
+}
+
+.df-carousel-nav-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 40;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  background: rgba(11, 12, 16, 0.72);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f4f4f6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+.df-carousel-nav-btn:hover {
+  background: rgba(25, 28, 38, 0.92);
+}
+.df-carousel-nav-btn:active {
+  transform: translateY(-50%) scale(0.92);
+}
+
+@media (min-width: 640px) {
+  .df-carousel-viewport {
+    height: 325px;
+  }
+  .df-carousel-card {
+    width: 196px;
+  }
+}
