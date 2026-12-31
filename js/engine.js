@@ -2216,6 +2216,14 @@ function buildAIPrompt(currentState) {
   lines.push('2. **Konkrete Cuts:** Welche Karten sind im Deck zu viel, zu langsam oder passen nicht zum Spielplan?');
   lines.push('3. **Direkte Swaps aus meiner Sammlung:** Welche Karten aus meiner Sammlung sollte ich stattdessen reinnehmen?');
   lines.push('4. **Top 5–8 günstige Upgrades (Wants)**, die dem Deck den größten Sprung geben.');
+  lines.push('');
+  lines.push('## WICHTIG – DeckForge-Import-Block (ganz am Ende deiner Antwort)');
+  lines.push('Füge ganz am Ende zusätzlich einen Codeblock genau in diesem Format an, damit ich deine Vorschläge in DeckForge direkt per Swipe prüfen und als v2-Deck übernehmen kann (bitte exakte englische Kartennamen ohne Stückzahl):');
+  lines.push('```deckforge');
+  lines.push('SWAP | Alte Karte aus Deck | Neue Karte aus Sammlung oder Upgrade | Kurze Begründung auf Deutsch');
+  lines.push('ADD | Neue Karte | Kurze Begründung auf Deutsch');
+  lines.push('CUT | Karte aus Deck | Kurze Begründung auf Deutsch');
+  lines.push('```');
 
   return lines.join('\n');
 }

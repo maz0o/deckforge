@@ -671,3 +671,15 @@ body::before {
   content-visibility: auto;
   contain-intrinsic-size: auto 280px;
 }
+
+/* KI-Swipe-Studio Karte (butterweiches Touch- & Maus-Swipen) */
+.df-swipe-card {
+  touch-action: pan-y;
+  cursor: grab;
+  will-change: transform, opacity;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.df-swipe-card:active {
+  cursor: grabbing;
+}

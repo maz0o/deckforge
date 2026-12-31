@@ -234,6 +234,7 @@
             <button onclick="toggleDeckActionsMenu(); toggleDeckRenameBar();" class="px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-[11px] font-medium text-zinc-200 active:scale-95">Umbenennen</button>
             <button onclick="toggleDeckActionsMenu(); exportDecklist();" class="px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-[11px] font-medium text-zinc-200 active:scale-95">Deckliste kopieren</button>
             <button onclick="toggleDeckActionsMenu(); copyAIPrompt();" class="px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-[11px] font-medium text-zinc-200 active:scale-95">KI-Prompt kopieren</button>
+            <button onclick="toggleDeckActionsMenu(); openAISwipeModal();" class="px-2.5 py-2 rounded-lg bg-gold-400/12 hover:bg-gold-400/18 text-left text-[11px] font-semibold text-gold-300 active:scale-95">KI-Antwort swipen (v2)</button>
             <button onclick="toggleDeckActionsMenu(); clearCommander();" id="btn-clear-commander" class="hidden px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-[11px] font-medium text-zinc-200 active:scale-95">Commander entfernen</button>
             <button onclick="toggleDeckActionsMenu(); deleteActiveDeck();" id="btn-delete-deck" class="hidden px-2.5 py-2 rounded-lg bg-red-500/10 hover:bg-red-500/18 text-left text-[11px] font-semibold text-red-300 active:scale-95">Deck löschen</button>
           </div>
@@ -391,12 +392,17 @@
             <div id="doctor-matchup-body" class="hidden space-y-2 pt-1"></div>
           </div>
 
-          <!-- KI-Prompt für tiefere Kombos -->
-          <div class="pt-3 border-t border-white/[0.08] flex items-center justify-between gap-3">
-            <p class="text-[11px] text-zinc-400 leading-snug">Tiefere Kombos oder Budget-Upgrades per KI prüfen?</p>
-            <button onclick="copyAIPrompt()" class="shrink-0 px-3 py-1.5 rounded-lg bg-obsidian-850 border border-white/15 text-zinc-100 text-xs font-semibold active:scale-95 transition">
-              KI-Prompt kopieren
-            </button>
+          <!-- KI-Prompt & Tinder-Swipe V2-Builder -->
+          <div class="pt-3 border-t border-white/[0.08] space-y-2.5">
+            <p class="text-[11px] text-zinc-400 leading-snug">Tiefere Kombos oder Upgrades per KI prüfen und die Antwort direkt als v2-Deck swipen:</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="copyAIPrompt()" class="py-2 px-3 rounded-xl bg-obsidian-850 border border-white/12 text-zinc-100 text-xs font-semibold active:scale-95 transition">
+                KI-Prompt kopieren
+              </button>
+              <button onclick="openAISwipeModal()" class="py-2 px-3 rounded-xl bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-95 transition">
+                KI-Antwort swipen
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -940,6 +946,20 @@
     </div>
   </div>
 
+  <!-- KI-Antwort Swipe-Studio Modal (Tinder-Style V2 Deck Builder) -->
+  <div id="ai-swipe-modal" class="fixed inset-0 z-[65] hidden items-end sm:items-center justify-center bg-black/82 backdrop-blur-sm p-0 sm:p-4" onclick="if(event.target===this) closeAISwipeModal()">
+    <div class="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-obsidian-900 border border-white/12 p-5 space-y-4 max-h-[92vh] overflow-y-auto shadow-2xl">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-sm font-bold">KI-Vorschläge swipen</h3>
+          <p id="ai-swipe-subtitle" class="text-[11px] text-zinc-400 truncate">Füge die KI-Antwort ein und baue daraus ein v2-Deck</p>
+        </div>
+        <button onclick="closeAISwipeModal()" class="w-8 h-8 rounded-lg bg-obsidian-850 text-zinc-400 hover:text-zinc-100 flex items-center justify-center shrink-0 active:scale-95">✕</button>
+      </div>
+      <div id="ai-swipe-modal-body" class="space-y-3"></div>
+    </div>
+  </div>
+
   <script defer src="./js/engine.js"></script>
   <script defer src="./js/storage.js"></script>
   <script defer src="./js/scryfall.js"></script>
@@ -947,6 +967,7 @@
   <script defer src="./js/manafx.js"></script>
   <script defer src="./js/tabletop.js"></script>
   <script defer src="./js/friends.js"></script>
+  <script defer src="./js/aiswipe.js"></script>
   <script defer src="./js/app.js"></script>
 </body>
 </html>
