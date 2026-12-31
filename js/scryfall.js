@@ -228,12 +228,26 @@ async function handleCSVUpload(event) {
       }
     }
 
-    const incomingCards = mappedRows.map(row => {
+    const incomingCards = [];
+    mappedRows.forEach(row => {
       const sc = fetchedMap.get(row.scryfallId) || fetchedMap.get(row.name.toLowerCase());
       const cached = (row.scryfallId && localCacheById.get(row.scryfallId)) || localCacheByName.get(row.name.trim().toLowerCase());
 
       if (sc) {
         const typeLine = sc.type_line || '';
+        const layout = (sc.layout || '').toLowerCase();
+        // Tokens, Emblems & Art-Series-Karten nicht als spielbare Deck-Karten importieren
+        if (
+          layout === 'token' ||
+          layout === 'double_faced_token' ||
+          layout === 'emblem' ||
+          layout === 'art_series' ||
+          /^token\b/i.test(typeLine) ||
+          /^emblem\b/i.test(typeLine)
+        ) {
+          return;
+        }
+
         const oracleText = sc.oracle_text || sc.card_faces?.map(f => f.oracle_text || '').join('\n') || '';
         const image = sc.image_uris?.normal || sc.card_faces?.[0]?.image_uris?.normal ||
           `https://placehold.co/240x336/18181b/e4e4e7?text=${encodeURIComponent(row.name)}`;
@@ -241,7 +255,7 @@ async function handleCSVUpload(event) {
         const isCommander = (typeLine.includes('Legendary') && typeLine.includes('Creature')) ||
           oracleText.toLowerCase().includes('can be your commander');
 
-        return {
+        incomingCards.push({
           id: sc.id,
           name: sc.name || row.name,
           mana_cost: sc.mana_cost || sc.card_faces?.[0]?.mana_cost || '',
@@ -257,14 +271,16 @@ async function handleCSVUpload(event) {
           quantity: row.quantity,
           is_commander: isCommander,
           image
-        };
+        });
+        return;
       }
 
       if (cached) {
-        return { ...cached, quantity: row.quantity };
+        incomingCards.push({ ...cached, quantity: row.quantity });
+        return;
       }
 
-      return {
+      incomingCards.push({
         id: row.id,
         name: row.name,
         mana_cost: '',
@@ -275,11 +291,12 @@ async function handleCSVUpload(event) {
         power: null,
         toughness: null,
         loyalty: null,
+        rarity: null,
         price_eur: 0,
         quantity: row.quantity,
         is_commander: false,
         image: `https://placehold.co/240x336/18181b/e4e4e7?text=${encodeURIComponent(row.name)}`
-      };
+      });
     });
 
     // Demo-Daten vor dem ersten echten CSV-Import komplett entfernen!
