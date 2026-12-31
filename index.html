@@ -74,10 +74,19 @@
         </div>
       </div>
 
-      <button onclick="switchTab('deck')" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-obsidian-900 border border-white/10 active:scale-95 transition shrink-0">
-        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400" id="header-deck-dot"></span>
-        <span class="text-xs font-semibold tabular-nums text-zinc-200" id="header-deck-count">0 / 100</span>
-      </button>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="openTabletop('life')" title="Spieltisch: Leben & 3D-Würfel" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-obsidian-900 border border-gold-400/30 text-gold-300 hover:border-gold-400/55 active:scale-95 transition">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2l8 4.5v11L12 22l-8-4.5v-11L12 2z"/>
+            <path d="M12 22V12M12 12l8-5.5M12 12L4 6.5"/>
+          </svg>
+          <span class="text-[11px] font-semibold">Spieltisch</span>
+        </button>
+        <button onclick="switchTab('deck')" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-obsidian-900 border border-white/10 active:scale-95 transition">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400" id="header-deck-dot"></span>
+          <span class="text-xs font-semibold tabular-nums text-zinc-200" id="header-deck-count">0 / 100</span>
+        </button>
+      </div>
     </div>
   </header>
 
@@ -169,8 +178,12 @@
     <section id="tab-deck" class="view-section space-y-3.5">
       <!-- Deck-Switcher Zeile (schlank, einzeilig) -->
       <div class="space-y-2">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-1.5">
           <div id="deck-switcher-pills" class="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+          <button onclick="openDeckImportModal()" title="ManaBox Deck importieren" class="shrink-0 px-2.5 h-8 rounded-lg bg-obsidian-900 border border-white/10 hover:border-white/20 text-zinc-200 text-[11px] font-semibold flex items-center gap-1 active:scale-95 transition">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+            <span>Import</span>
+          </button>
           <button onclick="createNewDeck()" title="Neues Deck" class="shrink-0 w-8 h-8 rounded-lg bg-obsidian-900 border border-white/10 hover:border-white/20 text-zinc-200 flex items-center justify-center active:scale-95 transition">
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
           </button>
@@ -608,7 +621,12 @@
         class="w-full px-3.5 py-2 rounded-xl bg-obsidian-950 border border-white/10 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-gold-400/60 shrink-0"
       />
 
-      <div id="picker-role-filters" class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar shrink-0"></div>
+      <div class="flex items-center gap-2 shrink-0">
+        <div id="picker-role-filters" class="flex-1 flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar"></div>
+        <button id="picker-hide-used-btn" onclick="togglePickerHideUsed()" class="shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-semibold border border-white/10 bg-obsidian-950 text-zinc-400 active:scale-95 transition">
+          Belegte ausblenden
+        </button>
+      </div>
 
       <div id="picker-list-container" class="space-y-2 overflow-y-auto flex-1 pr-0.5"></div>
     </div>
@@ -700,9 +718,104 @@
     </div>
   </div>
 
+  <!-- ManaBox Deck-Import Modal (CSV oder Text-Deckliste) -->
+  <div id="deck-import-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4" onclick="if(event.target===this) closeDeckImportModal()">
+    <div class="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-obsidian-900 border border-white/10 p-5 space-y-4 max-h-[88vh] overflow-y-auto shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-sm font-bold">ManaBox Deck importieren</h3>
+          <p class="text-[11px] text-zinc-400 mt-0.5">Gleicht mit deiner Sammlung ab (keine Duplikate) & markiert belegte Karten</p>
+        </div>
+        <button onclick="closeDeckImportModal()" class="w-8 h-8 rounded-lg bg-obsidian-850 text-zinc-400 hover:text-zinc-100 flex items-center justify-center shrink-0 active:scale-95">✕</button>
+      </div>
+
+      <input
+        id="deck-import-name"
+        type="text"
+        placeholder="Deckname (optional – sonst automatisch vom Commander)"
+        class="w-full px-3 py-2 rounded-xl bg-obsidian-950 border border-white/10 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-gold-400/60"
+      />
+
+      <div class="df-segmented grid-cols-2">
+        <button id="deck-imp-csv-btn" onclick="setDeckImportTab('csv')" class="df-seg-btn active">ManaBox CSV</button>
+        <button id="deck-imp-text-btn" onclick="setDeckImportTab('text')" class="df-seg-btn">Text-Liste einfügen</button>
+      </div>
+
+      <div id="deck-imp-csv-pane" class="space-y-3">
+        <label class="block w-full rounded-xl border border-dashed border-white/20 hover:border-gold-400/60 bg-obsidian-950/70 p-5 text-center cursor-pointer transition active:scale-[0.99]">
+          <input type="file" id="deck-csv-input" accept=".csv,text/csv" class="hidden" onchange="handleDeckCsvImport(event)" />
+          <svg class="w-6 h-6 text-zinc-400 mx-auto mb-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/>
+          </svg>
+          <p class="text-xs font-semibold text-zinc-200">Deck-CSV aus ManaBox wählen</p>
+          <p class="text-[11px] text-zinc-500 mt-0.5">Erkennt Commander & Mainboard automatisch</p>
+        </label>
+      </div>
+
+      <div id="deck-imp-text-pane" class="hidden space-y-3">
+        <textarea
+          id="deck-import-textarea"
+          rows="7"
+          placeholder="1 Liesa, Forgotten Archangel *CMDR*&#10;1 Sol Ring&#10;1 Toxic Deluge&#10;..."
+          class="w-full px-3 py-2.5 rounded-xl bg-obsidian-950 border border-white/10 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-gold-400/60 font-mono"
+        ></textarea>
+        <button onclick="handleDeckTextImport()" class="w-full py-2.5 rounded-xl bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-[0.99] transition">
+          Deck aus Text importieren
+        </button>
+      </div>
+
+      <div id="deck-import-progress" class="hidden df-card-inset rounded-xl p-3 space-y-1.5">
+        <div class="flex items-center justify-between text-[11px]">
+          <span id="deck-import-status" class="text-zinc-200 font-medium">Importiere Deck...</span>
+          <span id="deck-import-pct" class="text-zinc-400 tabular-nums">0%</span>
+        </div>
+        <div class="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+          <div id="deck-import-bar" class="h-full bg-gold-400 transition-all duration-200" style="width: 0%"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Epischer Vollbild-Spieltisch (Lebens-Counter, 3D-Würfel & Partikel-FX) -->
+  <div id="tabletop-overlay" class="fixed inset-0 z-[55] hidden flex-col bg-obsidian-950 overflow-hidden">
+    <!-- Dynamische Magic-Atmosphäre + Partikel-Canvas -->
+    <div id="tabletop-bg-art" class="df-stage-art"></div>
+    <div id="tabletop-bg-aura" class="df-stage-aura"></div>
+    <div class="df-stage-vignette"></div>
+    <canvas id="tabletop-fx-canvas" class="absolute inset-0 w-full h-full pointer-events-none z-0"></canvas>
+
+    <!-- Spieltisch Content -->
+    <div class="relative z-10 flex flex-col h-full max-w-3xl w-full mx-auto px-3.5 pt-safe pb-safe-nav gap-2.5">
+      <!-- Top Bar -->
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <div class="min-w-0">
+          <p class="text-xs font-bold text-zinc-100 leading-tight">Spieltisch</p>
+          <p id="tabletop-commander-label" class="text-[10px] text-gold-300/90 truncate">Magic Spieltisch</p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="tt-wake-btn" onclick="toggleTabletopWakeLock()" class="px-2.5 py-1 rounded-lg bg-black/45 border border-white/15 text-[10px] font-semibold text-zinc-300 active:scale-95">Wachhalten</button>
+          <button onclick="closeTabletop()" class="w-8 h-8 rounded-lg bg-black/55 border border-white/15 text-zinc-200 flex items-center justify-center active:scale-95">✕</button>
+        </div>
+      </div>
+
+      <!-- Umschalter: Leben vs. 3D-Würfel -->
+      <div class="df-segmented grid-cols-2 bg-black/50 backdrop-blur-md">
+        <button id="tt-mode-life-btn" onclick="setTabletopMode('life')" class="df-seg-btn active">Lebenspunkte (40)</button>
+        <button id="tt-mode-dice-btn" onclick="setTabletopMode('dice')" class="df-seg-btn">3D-Würfel & Münze</button>
+      </div>
+
+      <!-- Optionale Partikel-/Biom-Auswahl -->
+      <div id="tabletop-biome-bar" class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar shrink-0"></div>
+
+      <!-- Hauptfläche (Leben oder 3D-Würfel) -->
+      <div id="tabletop-content" class="flex-1 flex flex-col gap-2.5 overflow-y-auto pb-2"></div>
+    </div>
+  </div>
+
   <script defer src="./js/engine.js"></script>
   <script defer src="./js/storage.js"></script>
   <script defer src="./js/scryfall.js"></script>
+  <script defer src="./js/tabletop.js"></script>
   <script defer src="./js/app.js"></script>
 </body>
 </html>

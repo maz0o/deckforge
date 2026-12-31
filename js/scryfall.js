@@ -323,3 +323,268 @@ async function handleCSVUpload(event) {
     event.target.value = '';
   }
 }
+
+// ==========================================
+// MANABOX DECK-IMPORT (CSV & TEXT-DECKLISTE)
+// ==========================================
+function parsePlainDecklistText(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const entries = [];
+  let section = 'main'; // 'commander' | 'main' | 'sideboard'
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('//') || line.startsWith('#')) continue;
+
+    const lower = line.toLowerCase();
+    if (/^\[?commander\]?:?$/.test(lower)) { section = 'commander'; continue; }
+    if (/^\[?(?:mainboard|deck|main)\]?:?$/.test(lower)) { section = 'main'; continue; }
+    if (/^\[?(?:sideboard|maybeboard|considering|tokens?)\]?:?$/.test(lower)) { section = 'sideboard'; continue; }
+    if (section === 'sideboard') continue;
+
+    const isCmdMarker = /\*cmdr\*/i.test(line) || section === 'commander';
+    let cleaned = line.replace(/\*cmdr\*/ig, '').trim();
+
+    // Format: "1 Card Name (SET) 123 *F*" oder "1x Card Name"
+    const qtyMatch = cleaned.match(/^(\d+)\s*x?\s+(.+)$/i);
+    if (!qtyMatch) continue;
+    const quantity = Math.max(1, parseInt(qtyMatch[1], 10) || 1);
+    let rest = qtyMatch[2].trim();
+
+    // Optionales Set/Collector/Foil am Ende entfernen: "(MH3) 248 *F*"
+    let setCode = '';
+    let collectorNumber = '';
+    const setMatch = rest.match(/^(.*?)\s+\(([A-Za-z0-9]{2,6})\)\s*([A-Za-z0-9★\-]+)?(?:\s+\*[A-Z]+\*)?$/);
+    if (setMatch) {
+      rest = setMatch[1].trim();
+      setCode = setMatch[2].toLowerCase();
+      collectorNumber = (setMatch[3] || '').trim();
+    } else {
+      rest = rest.replace(/\s+\*[A-Z]+\*$/g, '').trim();
+    }
+
+    if (!rest) continue;
+    entries.push({
+      name: rest,
+      scryfallId: '',
+      setCode,
+      collectorNumber,
+      quantity,
+      isCommanderSlot: isCmdMarker
+    });
+  }
+  return entries;
+}
+
+function parseDeckCsvEntries(csvText) {
+  const rows = parseCSV(csvText);
+  const entries = [];
+  for (const r of rows) {
+    const name = (r['name'] || '').trim();
+    if (!name) continue;
+    const zoneRaw = String(r['section'] || r['zone'] || r['category'] || r['binder type'] || r['binder name'] || '').toLowerCase();
+    if (zoneRaw.includes('sideboard') || zoneRaw.includes('maybeboard') || zoneRaw.includes('considering')) {
+      continue;
+    }
+    entries.push({
+      name,
+      scryfallId: (r['scryfall id'] || '').trim(),
+      setCode: (r['set code'] || '').trim().toLowerCase(),
+      collectorNumber: (r['collector number'] || '').trim(),
+      quantity: Math.max(1, parseInt(r['quantity'] || '1', 10) || 1),
+      isCommanderSlot: zoneRaw.includes('commander') || zoneRaw.includes('cmdr')
+    });
+  }
+  return entries;
+}
+
+// Reine Matching- & Deck-Erstellungsfunktion (keine Duplikate in state.collection!)
+async function buildAndImportDeckFromEntries(entries, deckNameInput = '', onProgress = null) {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    throw new Error('Keine gültigen Kartenzeilen gefunden');
+  }
+
+  if (typeof purgeDemoDataFromState === 'function') {
+    purgeDemoDataFromState();
+  }
+
+  const byId = new Map(state.collection.map(c => [c.id, c]));
+  const byName = new Map(state.collection.map(c => [c.name.trim().toLowerCase(), c]));
+
+  // Nur Karten nachladen, die noch NICHT in deiner Sammlung existieren!
+  const missingEntries = entries.filter(e => {
+    const found = (e.scryfallId && byId.get(e.scryfallId)) || byName.get(e.name.trim().toLowerCase());
+    return !found;
+  });
+
+  const fetchedMap = new Map();
+  const uniqueMissing = [];
+  const seenMissing = new Set();
+  missingEntries.forEach(e => {
+    const key = e.scryfallId || e.name.trim().toLowerCase();
+    if (seenMissing.has(key)) return;
+    seenMissing.add(key);
+    uniqueMissing.push(e);
+  });
+
+  const chunks = [];
+  for (let i = 0; i < uniqueMissing.length; i += 75) chunks.push(uniqueMissing.slice(i, i + 75));
+
+  for (let i = 0; i < chunks.length; i++) {
+    if (onProgress) onProgress(Math.round(15 + ((i + 1) / Math.max(1, chunks.length)) * 75), `Lade fehlende Karten (${i + 1}/${chunks.length})...`);
+    const identifiers = chunks[i].map(e => {
+      if (e.scryfallId) return { id: e.scryfallId };
+      if (e.setCode && e.collectorNumber) return { set: e.setCode, collector_number: e.collectorNumber };
+      return { name: e.name };
+    });
+    try {
+      const resp = await fetch('https://api.scryfall.com/cards/collection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifiers })
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        (data.data || []).forEach(sc => {
+          fetchedMap.set(sc.id, sc);
+          fetchedMap.set(sc.name.toLowerCase(), sc);
+          // Auch Front-Face-Name für DFCs wie "Sundering Eruption // Volcanic Fissure"
+          if (sc.name.includes(' // ')) {
+            fetchedMap.set(sc.name.split(' // ')[0].trim().toLowerCase(), sc);
+          }
+        });
+      }
+    } catch (err) {
+      console.warn('Scryfall Deck-Import Batch fehlgeschlagen', err);
+    }
+    if (i < chunks.length - 1) await new Promise(r => setTimeout(r, 110));
+  }
+
+  let commanderId = null;
+  const deckCardsMap = new Map();
+  let matchedFromCollection = 0;
+  let addedToCollection = 0;
+
+  for (const entry of entries) {
+    const nameKey = entry.name.trim().toLowerCase();
+    let card = (entry.scryfallId && byId.get(entry.scryfallId)) || byName.get(nameKey);
+
+    if (card) {
+      matchedFromCollection += 1;
+      if (!isBasicLand(card) && (card.quantity || 1) < entry.quantity) {
+        card.quantity = entry.quantity;
+      }
+    } else {
+      const sc = (entry.scryfallId && fetchedMap.get(entry.scryfallId)) || fetchedMap.get(nameKey);
+      if (sc) {
+        const typeLine = sc.type_line || '';
+        const layout = (sc.layout || '').toLowerCase();
+        if (layout === 'token' || layout === 'double_faced_token' || layout === 'emblem' || layout === 'art_series' || /^token\b/i.test(typeLine)) {
+          continue;
+        }
+        const oracleText = sc.oracle_text || sc.card_faces?.map(f => f.oracle_text || '').join('\n') || '';
+        const image = sc.image_uris?.normal || sc.card_faces?.[0]?.image_uris?.normal ||
+          `https://placehold.co/240x336/13151c/a1a1aa?text=${encodeURIComponent(sc.name)}`;
+        const priceEur = parseFloat(sc.prices?.eur || sc.prices?.eur_foil || '0') || 0;
+        const isCmd = (typeLine.includes('Legendary') && typeLine.includes('Creature')) ||
+          oracleText.toLowerCase().includes('can be your commander');
+
+        card = {
+          id: sc.id,
+          name: sc.name,
+          mana_cost: sc.mana_cost || sc.card_faces?.[0]?.mana_cost || '',
+          cmc: sc.cmc ?? 0,
+          type_line: typeLine,
+          oracle_text: oracleText,
+          color_identity: sc.color_identity || [],
+          power: sc.power ?? sc.card_faces?.[0]?.power ?? null,
+          toughness: sc.toughness ?? sc.card_faces?.[0]?.toughness ?? null,
+          loyalty: sc.loyalty ?? sc.card_faces?.[0]?.loyalty ?? null,
+          rarity: sc.rarity || null,
+          price_eur: priceEur,
+          quantity: entry.quantity,
+          is_commander: isCmd,
+          is_virtual_basic: isBasicLand({ name: sc.name, type_line: typeLine }),
+          image
+        };
+      } else {
+        card = {
+          id: entry.scryfallId || `deckimp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: entry.name,
+          mana_cost: '',
+          cmc: 0,
+          type_line: '',
+          oracle_text: '',
+          color_identity: [],
+          power: null,
+          toughness: null,
+          loyalty: null,
+          rarity: null,
+          price_eur: 0,
+          quantity: entry.quantity,
+          is_commander: false,
+          image: `https://placehold.co/240x336/13151c/a1a1aa?text=${encodeURIComponent(entry.name)}`
+        };
+      }
+      state.collection.push(card);
+      byId.set(card.id, card);
+      byName.set(card.name.trim().toLowerCase(), card);
+      addedToCollection += 1;
+    }
+
+    if (entry.isCommanderSlot && !commanderId && isLegalCommander(card)) {
+      commanderId = card.id;
+      continue;
+    }
+
+    if (deckCardsMap.has(card.id)) {
+      deckCardsMap.get(card.id).qty += entry.quantity;
+    } else {
+      deckCardsMap.set(card.id, { id: card.id, qty: entry.quantity, tags: [] });
+    }
+  }
+
+  // Falls kein Commander explizit markiert war: besten legalen Commander im Deck wählen, dessen Farben das Deck abdecken
+  if (!commanderId) {
+    const deckCards = [...deckCardsMap.values()].map(e => byId.get(e.id)).filter(Boolean);
+    const deckColors = new Set();
+    deckCards.forEach(c => (c.color_identity || []).forEach(col => deckColors.add(col)));
+    const legalCmds = deckCards.filter(c =>
+      isLegalCommander(c) && [...deckColors].every(col => (c.color_identity || []).includes(col))
+    );
+    if (legalCmds.length > 0) {
+      legalCmds.sort((a, b) => evaluateCommanderQuality(b).quality - evaluateCommanderQuality(a).quality);
+      commanderId = legalCmds[0].id;
+      const entry = deckCardsMap.get(commanderId);
+      if (entry) {
+        if (entry.qty > 1) entry.qty -= 1;
+        else deckCardsMap.delete(commanderId);
+      }
+    }
+  }
+
+  const cmdCard = commanderId ? byId.get(commanderId) : null;
+  const finalName = (deckNameInput || '').trim() || (cmdCard ? cmdCard.name.split(',')[0] : `Importiertes Deck ${state.decks.length + 1}`);
+  const currentActive = getActiveDeck();
+  const currentIsEmpty = !currentActive.commanderId && currentActive.cards.length === 0 && (!currentActive.wants || currentActive.wants.length === 0);
+
+  let targetDeck = currentActive;
+  if (!currentIsEmpty) {
+    targetDeck = createEmptyDeck(finalName);
+    state.decks.push(targetDeck);
+    state.activeDeckId = targetDeck.id;
+  } else {
+    targetDeck.name = finalName;
+  }
+
+  targetDeck.commanderId = commanderId;
+  targetDeck.cards = [...deckCardsMap.values()].filter(e => e.id !== commanderId);
+
+  saveState({ touchData: true, touchActiveDeck: true });
+  return {
+    deck: targetDeck,
+    totalCards: (commanderId ? 1 : 0) + targetDeck.cards.reduce((s, e) => s + e.qty, 0),
+    matchedFromCollection,
+    addedToCollection
+  };
+}

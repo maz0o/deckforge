@@ -253,6 +253,38 @@ function getCardById(id) {
   return state.collection.find(c => c.id === id) || null;
 }
 
+// Prüft, wie viele Exemplare einer Karte bereits in ANDEREN Decks verbaut sind (für Ausgrauen!)
+function getCardDeckUsage(card, activeDeckId = state.activeDeckId) {
+  if (!card || isBasicLand(card)) {
+    return { usedElsewhere: 0, otherDeckNames: [], usedInActive: 0, freeCopies: 99, allUsedElsewhere: false };
+  }
+  let usedElsewhere = 0;
+  let usedInActive = 0;
+  const otherDeckNames = [];
+
+  (state.decks || []).forEach(d => {
+    let qtyInDeck = 0;
+    if (d.commanderId === card.id) qtyInDeck += 1;
+    const entry = (d.cards || []).find(e => e.id === card.id);
+    if (entry) qtyInDeck += (entry.qty || 1);
+
+    if (qtyInDeck > 0) {
+      if (d.id === activeDeckId) {
+        usedInActive += qtyInDeck;
+      } else {
+        usedElsewhere += qtyInDeck;
+        otherDeckNames.push(d.name);
+      }
+    }
+  });
+
+  const owned = Math.max(1, card.quantity || 1);
+  const freeCopies = Math.max(0, owned - usedElsewhere - usedInActive);
+  const allUsedElsewhere = usedElsewhere >= owned && usedInActive === 0;
+
+  return { usedElsewhere, otherDeckNames, usedInActive, freeCopies, allUsedElsewhere };
+}
+
 function getDeckCount(deck = getActiveDeck()) {
   if (!deck) return 0;
   const commanderBonus = deck.commanderId ? 1 : 0;
@@ -517,6 +549,12 @@ function toggleModalCardZoom() {
 // IN-DECK KARTEN-PICKER (KEIN HIN-UND-HER!)
 // ==========================================
 let pickerRoleFilter = 'all';
+let pickerHideUsed = false;
+
+function togglePickerHideUsed() {
+  pickerHideUsed = !pickerHideUsed;
+  renderDeckPicker();
+}
 
 function openDeckPicker(initialRole = 'all') {
   const modal = document.getElementById('deck-picker-modal');
@@ -574,6 +612,15 @@ function renderDeckPicker() {
     }">${f.label}</button>
   `).join('');
 
+  const hideUsedBtn = document.getElementById('picker-hide-used-btn');
+  if (hideUsedBtn) {
+    hideUsedBtn.className = `shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-semibold border transition active:scale-95 ${
+      pickerHideUsed
+        ? 'bg-zinc-100 border-zinc-100 text-obsidian-950'
+        : 'bg-obsidian-950 border-white/10 text-zinc-400 hover:text-zinc-200'
+    }`;
+  }
+
   if (state.collection.length === 0) {
     listEl.innerHTML = `<p class="text-xs text-zinc-400 text-center py-6">Deine Sammlung ist noch leer. Importiere erst eine CSV oder lade die Demo-Daten.</p>`;
     return;
@@ -585,9 +632,11 @@ function renderDeckPicker() {
     .map(c => {
       const syn = commander ? getSynergyInfo(c, commander) : { score: 0, rawScore: 0, kind: 'none' };
       const profile = analyzeCardProfile(c);
-      return { card: c, syn, profile };
+      const usage = getCardDeckUsage(c, deck.id);
+      return { card: c, syn, profile, usage };
     })
-    .filter(({ card, syn, profile }) => {
+    .filter(({ card, syn, profile, usage }) => {
+      if (pickerHideUsed && usage.allUsedElsewhere) return false;
       if (query) {
         const hay = `${card.name} ${card.type_line} ${card.oracle_text || ''}`.toLowerCase();
         if (!hay.includes(query)) return false;
@@ -599,12 +648,12 @@ function renderDeckPicker() {
       return true;
     })
     .sort((a, b) => {
-      // Erst Karten, die noch nicht voll im Deck sind, dann höchste Synergie
       const aEntry = deck.cards.find(e => e.id === a.card.id);
       const bEntry = deck.cards.find(e => e.id === b.card.id);
       const aFull = Boolean(aEntry) && !isBasicLand(a.card) && !(allowsAnyNumber(a.card) && aEntry.qty < (a.card.quantity || 1));
       const bFull = Boolean(bEntry) && !isBasicLand(b.card) && !(allowsAnyNumber(b.card) && bEntry.qty < (b.card.quantity || 1));
       if (aFull !== bFull) return aFull ? 1 : -1;
+      if (a.usage.allUsedElsewhere !== b.usage.allUsedElsewhere) return a.usage.allUsedElsewhere ? 1 : -1;
       if (a.syn.kind !== b.syn.kind) {
         const ord = { synergy: 3, staple: 2, none: 1, illegal: 0 };
         if (ord[b.syn.kind] !== ord[a.syn.kind]) return ord[b.syn.kind] - ord[a.syn.kind];
@@ -617,24 +666,28 @@ function renderDeckPicker() {
     return;
   }
 
-  listEl.innerHTML = candidates.map(({ card, syn }) => {
+  listEl.innerHTML = candidates.map(({ card, syn, usage }) => {
     const entry = deck.cards.find(e => e.id === card.id);
     const safeId = escapeAttr(card.id);
     const roles = getCardDisplayRoles(card, entry?.tags || [], 2);
     const maxAllowed = isBasicLand(card) ? 99 : allowsAnyNumber(card) ? (card.quantity || 1) : 1;
     const isFull = Boolean(entry) && entry.qty >= maxAllowed;
+    const usedBadge = usage.usedElsewhere > 0
+      ? `<span class="role-chip role-neutral">${usage.allUsedElsewhere ? 'Belegt' : `${usage.freeCopies} frei`} · ${escapeHtml(usage.otherDeckNames[0])}</span>`
+      : '';
 
     return `
-      <div class="df-card-inset rounded-xl p-2.5 flex items-center gap-2.5">
+      <div class="df-card-inset rounded-xl p-2.5 flex items-center gap-2.5 ${usage.allUsedElsewhere ? 'opacity-45' : ''}">
         <img src="${escapeAttr(card.image)}" alt="" onclick="openCardModal('${safeId}')"
           onerror="this.src='https://placehold.co/64x90/13151c/a1a1aa?text=MTG'"
-          class="w-10 h-14 rounded-lg object-cover shrink-0 bg-obsidian-950 border border-white/10 cursor-pointer" />
+          class="w-10 h-14 rounded-lg object-cover shrink-0 bg-obsidian-950 border border-white/10 cursor-pointer ${usage.allUsedElsewhere ? 'grayscale' : ''}" />
         <div class="min-w-0 flex-1 space-y-1 cursor-pointer" onclick="openCardModal('${safeId}')">
           <div class="flex items-center justify-between gap-2">
             <p class="text-xs font-semibold text-zinc-100 truncate">${escapeHtml(card.name)}</p>
             <div class="flex items-center gap-0.5 shrink-0">${renderManaPips(card.mana_cost)}</div>
           </div>
           <div class="flex items-center flex-wrap gap-1">
+            ${usedBadge}
             ${syn.kind === 'synergy' && syn.score > 0 ? `<span class="role-chip role-synergy">${getRoleIconSvg('Synergie')}<span>Synergie ${'★'.repeat(syn.score)}</span></span>` : ''}
             ${renderRoleChipsHtml(roles)}
             ${allowsAnyNumber(card) ? `<span class="text-[10px] text-zinc-400 ml-0.5">∞ (${card.quantity}×)</span>` : ''}
@@ -644,7 +697,7 @@ function renderDeckPicker() {
           ${entry ? `<button onclick="removeFromDeck('${safeId}')" class="w-7 h-7 rounded-lg bg-obsidian-850 border border-white/10 text-zinc-300 text-xs font-bold active:scale-95">−</button>` : ''}
           ${isFull
             ? `<span class="px-2 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-semibold">Im Deck${entry.qty > 1 ? ` (${entry.qty})` : ''}</span>`
-            : `<button onclick="addToDeck('${safeId}')" class="px-2.5 py-1.5 rounded-lg bg-zinc-100 text-obsidian-950 text-[11px] font-bold active:scale-95">${entry ? `+1 (${entry.qty})` : '+ Deck'}</button>`}
+            : `<button onclick="addToDeck('${safeId}')" class="px-2.5 py-1.5 rounded-lg ${usage.allUsedElsewhere ? 'bg-obsidian-850 border border-white/15 text-zinc-300' : 'bg-zinc-100 text-obsidian-950'} text-[11px] font-bold active:scale-95">${entry ? `+1 (${entry.qty})` : '+ Deck'}</button>`}
         </div>
       </div>
     `;
@@ -767,16 +820,19 @@ function renderCollection() {
       const syn = commander ? getSynergyInfo(card, commander) : { score: 0, isLegal: true, kind: 'none' };
       const isIllegal = commander && !syn.isLegal;
       const isDirectSyn = syn.kind === 'synergy' && syn.score > 0;
+      const usage = getCardDeckUsage(card, activeDeck.id);
+      const isGreyedOut = isIllegal || usage.allUsedElsewhere;
       const safeId = escapeAttr(card.id);
       const safeName = escapeHtml(card.name);
 
       return `
-        <div onclick="openCardModal('${safeId}')" class="cursor-pointer df-card rounded-xl ${isDirectSyn ? 'border-gold-400/40' : ''} ${isIllegal ? 'opacity-50' : ''} overflow-hidden flex flex-col active:scale-[0.99] transition">
+        <div onclick="openCardModal('${safeId}')" class="cursor-pointer df-card rounded-xl ${isDirectSyn && !usage.allUsedElsewhere ? 'border-gold-400/40' : ''} ${isGreyedOut ? 'opacity-45' : ''} overflow-hidden flex flex-col active:scale-[0.99] transition">
           <div class="relative aspect-[240/336] bg-obsidian-950">
             <img src="${escapeAttr(card.image)}" alt="${safeName}" loading="lazy"
               onerror="this.src='https://placehold.co/240x336/13151c/a1a1aa?text=${encodeURIComponent(card.name)}'"
-              class="w-full h-full object-cover" />
+              class="w-full h-full object-cover ${usage.allUsedElsewhere ? 'grayscale' : ''}" />
             ${isLegalCommander(card) ? `<span class="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-obsidian-950/90 border border-gold-400/40 text-gold-300 text-[9px] font-bold">CMD</span>` : ''}
+            ${usage.allUsedElsewhere ? `<span class="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-obsidian-950/90 border border-white/15 text-zinc-300 text-[9px] font-semibold max-w-[65%] truncate">In: ${escapeHtml(usage.otherDeckNames[0])}</span>` : ''}
             ${isDirectSyn ? `<span class="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-obsidian-950/90 border border-gold-400/40 text-gold-300 text-[9px] font-bold">${'★'.repeat(syn.score)}</span>` : ''}
             <span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-obsidian-950/85 text-zinc-200 text-[10px] font-semibold tabular-nums">${formatEur(card.price_eur)}</span>
           </div>
@@ -804,15 +860,17 @@ function renderCollection() {
       const syn = commander ? getSynergyInfo(card, commander) : { score: 0, isLegal: true, kind: 'none' };
       const isIllegal = commander && !syn.isLegal;
       const isDirectSyn = syn.kind === 'synergy' && syn.score > 0;
+      const usage = getCardDeckUsage(card, activeDeck.id);
+      const isGreyedOut = isIllegal || usage.allUsedElsewhere;
       const roles = getCardDisplayRoles(card, deckEntry?.tags || [], 2);
       const safeId = escapeAttr(card.id);
       const safeName = escapeHtml(card.name);
 
       return `
-        <div onclick="openCardModal('${safeId}')" class="cursor-pointer df-card rounded-xl ${isDirectSyn ? 'border-gold-400/35' : ''} ${isIllegal ? 'opacity-50' : ''} p-2.5 flex items-center gap-3 active:scale-[0.99] transition">
+        <div onclick="openCardModal('${safeId}')" class="cursor-pointer df-card rounded-xl ${isDirectSyn && !usage.allUsedElsewhere ? 'border-gold-400/35' : ''} ${isGreyedOut ? 'opacity-45' : ''} p-2.5 flex items-center gap-3 active:scale-[0.99] transition">
           <img src="${escapeAttr(card.image)}" alt="${safeName}" loading="lazy"
             onerror="this.src='https://placehold.co/96x134/13151c/a1a1aa?text=MTG'"
-            class="w-11 h-[62px] rounded-lg object-cover shrink-0 bg-obsidian-950 border border-white/10" />
+            class="w-11 h-[62px] rounded-lg object-cover shrink-0 bg-obsidian-950 border border-white/10 ${usage.allUsedElsewhere ? 'grayscale' : ''}" />
           <div class="min-w-0 flex-1 space-y-1">
             <div class="flex items-center justify-between gap-2">
               <p class="text-xs font-semibold text-zinc-100 truncate">${safeName}</p>
@@ -820,6 +878,7 @@ function renderCollection() {
             </div>
             <p class="text-[11px] text-zinc-400 truncate">${escapeHtml(card.type_line)} · ${card.quantity}× · <span class="text-zinc-300">${formatEur(card.price_eur)}</span></p>
             <div class="flex items-center flex-wrap gap-1">
+              ${usage.usedElsewhere > 0 ? `<span class="role-chip role-neutral">${usage.allUsedElsewhere ? 'Belegt' : `${usage.freeCopies} frei`} · ${escapeHtml(usage.otherDeckNames[0])}</span>` : ''}
               ${isDirectSyn ? `<span class="role-chip role-synergy">${getRoleIconSvg('Synergie')}<span>Synergie ${'★'.repeat(syn.score)}</span></span>` : ''}
               ${renderRoleChipsHtml(roles)}
               ${isIllegal ? `<span class="role-chip role-removal">Falsche Farbe</span>` : ''}
@@ -898,9 +957,104 @@ function addToDeck(cardId) {
   } else {
     deck.cards.push({ id: cardId, qty: 1, tags: [] });
   }
+  const usageBefore = getCardDeckUsage(card, deck.id);
   saveState();
   renderAllViews();
-  showToast(`${card.name} hinzugefügt`);
+  if (usageBefore.allUsedElsewhere) {
+    showToast(`${card.name} hinzugefügt (Hinweis: auch in „${usageBefore.otherDeckNames[0]}“)`);
+  } else {
+    showToast(`${card.name} hinzugefügt`);
+  }
+}
+
+// ==========================================
+// MANABOX DECK-IMPORT MODAL HANDLER
+// ==========================================
+function openDeckImportModal() {
+  const modal = document.getElementById('deck-import-modal');
+  if (!modal) return;
+  const nameEl = document.getElementById('deck-import-name');
+  const taEl = document.getElementById('deck-import-textarea');
+  if (nameEl) nameEl.value = '';
+  if (taEl) taEl.value = '';
+  document.getElementById('deck-import-progress')?.classList.add('hidden');
+  setDeckImportTab('csv');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
+function closeDeckImportModal() {
+  const modal = document.getElementById('deck-import-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+}
+
+function setDeckImportTab(tab) {
+  const isCsv = tab !== 'text';
+  document.getElementById('deck-imp-csv-btn')?.classList.toggle('active', isCsv);
+  document.getElementById('deck-imp-text-btn')?.classList.toggle('active', !isCsv);
+  document.getElementById('deck-imp-csv-pane')?.classList.toggle('hidden', !isCsv);
+  document.getElementById('deck-imp-text-pane')?.classList.toggle('hidden', isCsv);
+}
+
+function updateDeckImportProgress(pct, text) {
+  const wrap = document.getElementById('deck-import-progress');
+  if (!wrap) return;
+  wrap.classList.remove('hidden');
+  const bar = document.getElementById('deck-import-bar');
+  const pctEl = document.getElementById('deck-import-pct');
+  const statusEl = document.getElementById('deck-import-status');
+  if (bar) bar.style.width = `${pct}%`;
+  if (pctEl) pctEl.textContent = `${pct}%`;
+  if (statusEl) statusEl.textContent = text;
+}
+
+async function handleDeckCsvImport(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const nameInput = document.getElementById('deck-import-name')?.value?.trim() ||
+    file.name.replace(/\.csv$/i, '').replace(/[_-]+/g, ' ').trim();
+
+  updateDeckImportProgress(10, 'Lese Deck-CSV...');
+  try {
+    const text = await file.text();
+    const entries = parseDeckCsvEntries(text);
+    const res = await buildAndImportDeckFromEntries(entries, nameInput, updateDeckImportProgress);
+    updateDeckImportProgress(100, `Deck „${res.deck.name}“ geladen!`);
+    renderAllViews();
+    closeDeckImportModal();
+    switchTab('deck');
+    showToast(`Deck „${res.deck.name}“ importiert (${res.totalCards} Karten · ${res.matchedFromCollection} aus Sammlung)`);
+  } catch (err) {
+    showToast(`Deck-Import fehlgeschlagen: ${err.message || 'Ungültige CSV'}`);
+    document.getElementById('deck-import-progress')?.classList.add('hidden');
+  } finally {
+    event.target.value = '';
+  }
+}
+
+async function handleDeckTextImport() {
+  const text = document.getElementById('deck-import-textarea')?.value || '';
+  const nameInput = document.getElementById('deck-import-name')?.value?.trim() || '';
+  if (!text.trim()) {
+    showToast('Bitte erst eine Deckliste einfügen');
+    return;
+  }
+
+  updateDeckImportProgress(10, 'Lese Deckliste...');
+  try {
+    const entries = parsePlainDecklistText(text);
+    const res = await buildAndImportDeckFromEntries(entries, nameInput, updateDeckImportProgress);
+    updateDeckImportProgress(100, `Deck „${res.deck.name}“ geladen!`);
+    renderAllViews();
+    closeDeckImportModal();
+    switchTab('deck');
+    showToast(`Deck „${res.deck.name}“ importiert (${res.totalCards} Karten · ${res.matchedFromCollection} aus Sammlung)`);
+  } catch (err) {
+    showToast(`Deck-Import fehlgeschlagen: ${err.message || 'Ungültige Liste'}`);
+    document.getElementById('deck-import-progress')?.classList.add('hidden');
+  }
 }
 
 function removeFromDeck(cardId) {
