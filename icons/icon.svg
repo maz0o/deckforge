@@ -1,17 +1,50 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="35%" r="70%">
-      <stop offset="0%" stop-color="#1c202c"/>
-      <stop offset="100%" stop-color="#0b0c10"/>
+    <linearGradient id="bg_pdark" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#14121f"/>
+      <stop offset="100%" stop-color="#06050a"/>
+    </linearGradient>
+    <radialGradient id="sheen_pdark" cx="50%" cy="10%" r="72%">
+      <stop offset="0%" stop-color="#c084fc" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="glow" cx="50%" cy="50%" r="45%">
-      <stop offset="0%" stop-color="#d4a853" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#d4a853" stop-opacity="0"/>
-    </radialGradient>
+    <linearGradient id="mid_pdark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#b78bfa"/>
+      <stop offset="100%" stop-color="#6d28d9"/>
+    </linearGradient>
+    <linearGradient id="top_pdark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2a263c"/>
+      <stop offset="100%" stop-color="#181626"/>
+    </linearGradient>
+    <filter id="sh_pdark" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="26" stdDeviation="24" flood-color="#000000" flood-opacity="0.64"/>
+    </filter>
+    <filter id="shTop_pdark" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="16" flood-color="#000000" flood-opacity="0.44"/>
+    </filter>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <circle cx="256" cy="256" r="190" fill="url(#glow)"/>
-  <path d="M256 102L388 179V333L256 410L124 333V179L256 102Z" fill="none" stroke="#d4a853" stroke-width="24" stroke-linejoin="round"/>
-  <path d="M256 154L344 205V307L256 358L168 307V205L256 154Z" fill="none" stroke="#ebd08f" stroke-opacity="0.35" stroke-width="6" stroke-linejoin="round"/>
-  <circle cx="256" cy="256" r="46" fill="#d4a853"/>
+
+  <rect width="1024" height="1024" fill="url(#bg_pdark)"/>
+  <rect width="1024" height="1024" fill="url(#sheen_pdark)"/>
+
+  <!-- Schicht 3 (unten) -->
+  <g transform="translate(512, 628) scale(1, 0.58) rotate(-42)" filter="url(#sh_pdark)">
+    <rect x="-210" y="-265" width="420" height="530" rx="54" fill="#161424" stroke="#ffffff" stroke-opacity="0.10" stroke-width="6"/>
+  </g>
+
+  <!-- Schicht 2 (Mitte: edles Amethyst-Lila) -->
+  <g transform="translate(512, 514) scale(1, 0.58) rotate(-42)" filter="url(#sh_pdark)">
+    <rect x="-210" y="-265" width="420" height="530" rx="54" fill="url(#mid_pdark)" stroke="#ffffff" stroke-opacity="0.22" stroke-width="5"/>
+  </g>
+
+  <!-- Schicht 1 (oben) -->
+  <g transform="translate(512, 400) scale(1, 0.58) rotate(-42)" filter="url(#shTop_pdark)">
+    <rect x="-210" y="-265" width="420" height="530" rx="54" fill="url(#top_pdark)"/>
+    <rect x="-176" y="-231" width="352" height="462" rx="34" fill="none" stroke="#f5f3fa" stroke-opacity="0.12" stroke-width="5"/>
+    <path d="M -98 -134 L -10 -134 C 86 -134, 134 -74, 134 0 C 134 74, 86 134, -10 134 L -98 134 Z
+             M -36 -76 L -36 76 L -12 76 C 42 76, 70 46, 70 0 C 70 -46, 42 -76, -12 -76 Z"
+          fill="#f5f3fa" fill-rule="evenodd"/>
+    <path d="M -36 -76 L -36 76 L -12 76 C 42 76, 70 46, 70 0 C 70 -46, 42 -76, -12 -76 Z"
+          fill="url(#mid_pdark)" opacity="0.24"/>
+  </g>
 </svg>
