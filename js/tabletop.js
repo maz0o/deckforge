@@ -66,12 +66,30 @@ function buildPlayerManaBackground(colors) {
   return layers.join(', ');
 }
 
+const DICE_STAGE_THEMES = [
+  { key: 'commander', label: 'Mein Commander', colors: null },
+  { key: 'swamp', label: 'Sumpf', colors: ['B'] },
+  { key: 'mountain', label: 'Vulkan', colors: ['R'] },
+  { key: 'island', label: 'Arkanes Meer', colors: ['U'] },
+  { key: 'forest', label: 'Urwald', colors: ['G'] },
+  { key: 'plains', label: 'Sonnentempel', colors: ['W'] },
+  { key: 'wubrg', label: '5-Farben Mana', colors: ['W', 'U', 'B', 'R', 'G'] }
+];
+
+function getDiceStageColors() {
+  const theme = DICE_STAGE_THEMES.find(t => t.key === tabletopState.diceStageTheme);
+  if (theme && Array.isArray(theme.colors)) return theme.colors;
+  return tabletopState.players[0].colors;
+}
+
 const tabletopState = {
   open: false,
   mode: 'life', // 'life' | 'dice'
   playerCount: 2, // 1 | 2 | 4
   flipTop: true,
   fxEnabled: true,
+  soundEnabled: true,
+  diceStageTheme: 'commander',
   wakeLockEnabled: false,
   editingPlayerIdx: null,
   player1SyncedFromDeck: false,
@@ -92,6 +110,131 @@ const tabletopState = {
   d20SpinCount: 0,
   coinSpinCount: 0
 };
+
+// ==========================================
+// WEB AUDIO SYNTHESIZER (ECHTES WÜRFEL-KLACKERN, MÜNZE, CRIT-CHIME)
+// ==========================================
+let audioCtx = null;
+
+function getAudioContext() {
+  if (!tabletopState.soundEnabled) return null;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!audioCtx) audioCtx = new Ctx();
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+function playDiceClack(intensity = 0.85, pitchShift = 1) {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+
+  // 1) Kurzer Holz-/Tisch-Aufprall-Körper
+  const osc = ctx.createOscillator();
+  const oscGain = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime((340 + Math.random() * 140) * pitchShift, now);
+  osc.frequency.exponentialRampToValueAtTime(110, now + 0.045);
+  oscGain.gain.setValueAtTime(0.18 * intensity, now);
+  oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+  osc.connect(oscGain).connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.055);
+
+  // 2) Knackiges Würfel-Klackern (gefiltertes Rauschen)
+  const sampleCount = Math.floor(ctx.sampleRate * 0.032);
+  const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < sampleCount; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sampleCount * 0.28));
+  }
+  const noise = ctx.createBufferSource();
+  noise.buffer = buffer;
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.value = (1900 + Math.random() * 900) * pitchShift;
+  filter.Q.value = 2.4;
+
+  const noiseGain = ctx.createGain();
+  noiseGain.gain.setValueAtTime(0.32 * intensity, now);
+  noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
+
+  noise.connect(filter).connect(noiseGain).connect(ctx.destination);
+  noise.start(now);
+}
+
+function playCoinRing() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  [2960, 4440].forEach((freq, i) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(i === 0 ? 0.11 : 0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.55);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.58);
+  });
+}
+
+function playCritChime() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    const t0 = now + i * 0.055;
+    osc.frequency.setValueAtTime(freq, t0);
+    gain.gain.setValueAtTime(0.001, t0);
+    gain.gain.linearRampToValueAtTime(0.09, t0 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.65);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + 0.68);
+  });
+}
+
+function playFailThud() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(115, now);
+  osc.frequency.exponentialRampToValueAtTime(42, now + 0.32);
+
+  const lpf = ctx.createBiquadFilter();
+  lpf.type = 'lowpass';
+  lpf.frequency.value = 260;
+
+  gain.gain.setValueAtTime(0.16, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+  osc.connect(lpf).connect(gain).connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.36);
+}
+
+function toggleTabletopSound() {
+  tabletopState.soundEnabled = !tabletopState.soundEnabled;
+  if (tabletopState.soundEnabled) playDiceClack(0.55, 1.15);
+  renderTabletop();
+}
+
+function setDiceStageTheme(themeKey) {
+  tabletopState.diceStageTheme = themeKey;
+  canvasWorlds.delete('bg-dice');
+  renderTabletop();
+}
 
 const playerDeltaTimers = [null, null, null, null];
 let wakeLockSentinel = null;
@@ -600,11 +743,11 @@ function startTabletopFxLoop() {
     const dt = fxLastTime ? Math.min(2, (ts - fxLastTime) / 16.67) : 1;
     fxLastTime = ts;
 
-    // Hintergrund-Canvas (im Würfel-Modus: volle Magic-Land-FX von Spieler 1; im Leben-Modus: nur leer/subtil)
+    // Hintergrund-Canvas (im Würfel-Modus: volle Magic-Land-FX des gewählten Würfel-Themes)
     const bgCanvas = document.getElementById('tabletop-fx-canvas');
     if (bgCanvas) {
       if (tabletopState.mode === 'dice') {
-        syncAndDrawCanvas(bgCanvas, 'bg-dice', tabletopState.players[0].colors, dt, true);
+        syncAndDrawCanvas(bgCanvas, 'bg-dice', getDiceStageColors(), dt, true);
       } else {
         const ctx = bgCanvas.getContext('2d');
         if (ctx) ctx.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
@@ -689,6 +832,11 @@ function closeTabletop() {
   const modal = document.getElementById('tabletop-overlay');
   closeTabletopPlayerModal();
   tabletopState.open = false;
+  if (diceAnimRafId) {
+    cancelAnimationFrame(diceAnimRafId);
+    diceAnimRafId = null;
+  }
+  tabletopState.diceRolling = false;
   stopTabletopFxLoop();
   if (wakeLockSentinel) {
     wakeLockSentinel.release().catch(() => {});
@@ -702,6 +850,11 @@ function closeTabletop() {
 }
 
 function setTabletopMode(mode) {
+  if (diceAnimRafId) {
+    cancelAnimationFrame(diceAnimRafId);
+    diceAnimRafId = null;
+  }
+  tabletopState.diceRolling = false;
   tabletopState.mode = mode === 'dice' ? 'dice' : 'life';
   renderTabletop();
 }
@@ -916,10 +1069,14 @@ function renderTabletopPlayerModal() {
 }
 
 // ==========================================
-// 3D-WÜRFEL (W20, ECHTER 3D-W6 & 3D-MÜNZE)
+// 3D-WÜRFEL MIT ECHTER BOUNCE-PHYSIK & WEB-AUDIO-SOUND
 // ==========================================
+let diceAnimRafId = null;
+
 function setDiceType(type) {
   if (!['d20', 'd6', 'coin'].includes(type)) return;
+  if (diceAnimRafId) { cancelAnimationFrame(diceAnimRafId); diceAnimRafId = null; }
+  tabletopState.diceRolling = false;
   tabletopState.diceType = type;
   tabletopState.highRollResults = null;
   renderTabletop();
@@ -940,10 +1097,55 @@ function getD6RotationForFace(face) {
   return { x: spinsX + target.x, y: spinsY + target.y };
 }
 
+function computeBounceArc(p) {
+  // Realistische 3-Bogen-Sprungkurve (Wurf hoch -> Aufprall 1 -> Abprall -> Aufprall 2 -> Ausrollen)
+  if (p < 0.48) {
+    const u = p / 0.48;
+    return Math.sin(u * Math.PI) * 58;
+  }
+  if (p < 0.78) {
+    const u = (p - 0.48) / 0.30;
+    return Math.sin(u * Math.PI) * 24;
+  }
+  const u = (p - 0.78) / 0.22;
+  return Math.sin(u * Math.PI) * 8;
+}
+
+function runPhysicsDiceAnimation({ duration, onFrame, onBounce1, onBounce2, onDone }) {
+  if (diceAnimRafId) cancelAnimationFrame(diceAnimRafId);
+  const start = performance.now ? performance.now() : Date.now();
+  let hit1 = false;
+  let hit2 = false;
+
+  const frame = (now) => {
+    const elapsed = (now || Date.now()) - start;
+    const p = Math.min(1, elapsed / duration);
+    const ease = 1 - Math.pow(1 - p, 3);
+    const liftY = computeBounceArc(p);
+
+    if (!hit1 && p >= 0.48) { hit1 = true; if (onBounce1) onBounce1(); }
+    if (!hit2 && p >= 0.78) { hit2 = true; if (onBounce2) onBounce2(); }
+
+    onFrame(p, ease, liftY);
+
+    if (p < 1 && tabletopState.open && tabletopState.mode === 'dice') {
+      diceAnimRafId = requestAnimationFrame(frame);
+    } else {
+      diceAnimRafId = null;
+      if (onDone) onDone();
+    }
+  };
+
+  diceAnimRafId = requestAnimationFrame(frame);
+}
+
 function rollTabletopDice() {
   if (tabletopState.diceRolling) return;
   tabletopState.diceRolling = true;
   tabletopState.highRollResults = null;
+
+  // AudioContext beim User-Tap sofort entsperren
+  getAudioContext();
 
   if (tabletopState.diceType === 'd20') {
     const rolled = 1 + Math.floor(Math.random() * 20);
@@ -951,44 +1153,142 @@ function rollTabletopDice() {
     tabletopState.d20SpinCount += 1;
     renderTabletop();
 
-    setTimeout(() => {
-      tabletopState.diceRolling = false;
-      tabletopState.diceHistory.unshift({ label: 'W20', value: String(rolled), special: rolled === 20 ? 'crit' : rolled === 1 ? 'fail' : '' });
-      tabletopState.diceHistory = tabletopState.diceHistory.slice(0, 6);
-      if (rolled === 20) triggerDiceBurst('#f0cf85', 38);
-      else if (rolled === 1) triggerDiceBurst('#ef4444', 22);
-      renderTabletop();
-    }, 620);
+    playDiceClack(0.55, 1.25);
+    const dirX = Math.random() < 0.5 ? 1 : -1;
+    const startRotY = (tabletopState.d20SpinCount - 1) * 720;
+    const endRotY = startRotY + 720;
+    const driftX = (Math.random() - 0.5) * 34;
+
+    runPhysicsDiceAnimation({
+      duration: 920,
+      onBounce1: () => playDiceClack(0.95, 1.0),
+      onBounce2: () => playDiceClack(0.45, 0.9),
+      onFrame: (p, ease, liftY) => {
+        const el = document.getElementById('df-d20-el');
+        const numEl = document.getElementById('df-d20-num');
+        const shadowEl = document.getElementById('df-dice-shadow');
+        const rotY = startRotY + (endRotY - startRotY) * ease;
+        const rotX = Math.sin(p * Math.PI * 3) * 38 * (1 - p) + 8;
+        const rotZ = dirX * Math.sin(p * Math.PI * 2) * 26 * (1 - p);
+        const tx = Math.sin(p * Math.PI) * driftX;
+        const sc = 1 + (liftY / 280);
+        if (el) {
+          el.style.transform = `translate3d(${tx.toFixed(1)}px, ${(-liftY).toFixed(1)}px, 0) scale(${sc.toFixed(3)}) rotateX(${rotX.toFixed(1)}deg) rotateY(${rotY.toFixed(1)}deg) rotateZ(${rotZ.toFixed(1)}deg)`;
+        }
+        if (numEl && p < 0.85) {
+          numEl.textContent = String(1 + Math.floor(Math.random() * 20));
+        } else if (numEl) {
+          numEl.textContent = String(rolled);
+        }
+        if (shadowEl) {
+          const sScale = Math.max(0.55, 1 - liftY / 115);
+          shadowEl.style.transform = `translateX(${tx.toFixed(1)}px) scale(${sScale.toFixed(2)})`;
+          shadowEl.style.opacity = String(Math.max(0.25, 0.9 - liftY / 90).toFixed(2));
+        }
+      },
+      onDone: () => {
+        playDiceClack(0.25, 0.85);
+        tabletopState.diceRolling = false;
+        tabletopState.diceHistory.unshift({ label: 'W20', value: String(rolled), special: rolled === 20 ? 'crit' : rolled === 1 ? 'fail' : '' });
+        tabletopState.diceHistory = tabletopState.diceHistory.slice(0, 6);
+        if (rolled === 20) {
+          triggerDiceBurst('#f0cf85', 42);
+          playCritChime();
+        } else if (rolled === 1) {
+          triggerDiceBurst('#ef4444', 24);
+          playFailThud();
+        }
+        renderTabletop();
+      }
+    });
   } else if (tabletopState.diceType === 'd6') {
     const rolled = 1 + Math.floor(Math.random() * 6);
+    const startRot = { ...tabletopState.d6Rot };
+    const endRot = getD6RotationForFace(rolled);
     tabletopState.diceValue = rolled;
-    tabletopState.d6Rot = getD6RotationForFace(rolled);
+    tabletopState.d6Rot = endRot;
     renderTabletop();
 
-    setTimeout(() => {
-      tabletopState.diceRolling = false;
-      tabletopState.diceHistory.unshift({ label: 'W6', value: String(rolled), special: rolled === 6 ? 'crit' : '' });
-      tabletopState.diceHistory = tabletopState.diceHistory.slice(0, 6);
-      if (rolled === 6) triggerDiceBurst('#f0cf85', 22);
-      renderTabletop();
-    }, 760);
+    playDiceClack(0.6, 1.2);
+    const driftX = (Math.random() - 0.5) * 40;
+
+    runPhysicsDiceAnimation({
+      duration: 980,
+      onBounce1: () => playDiceClack(1.0, 1.0),
+      onBounce2: () => playDiceClack(0.5, 0.92),
+      onFrame: (p, ease, liftY) => {
+        const cubeEl = document.getElementById('df-d6-el');
+        const shadowEl = document.getElementById('df-dice-shadow');
+        const rx = startRot.x + (endRot.x - startRot.x) * ease;
+        const ry = startRot.y + (endRot.y - startRot.y) * ease;
+        const rz = Math.sin(p * Math.PI * 2) * 28 * (1 - p);
+        const tx = Math.sin(p * Math.PI) * driftX;
+        const sc = 1 + (liftY / 260);
+        if (cubeEl) {
+          cubeEl.style.transform = `translate3d(${tx.toFixed(1)}px, ${(-liftY).toFixed(1)}px, 0) scale(${sc.toFixed(3)}) rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg) rotateZ(${rz.toFixed(1)}deg)`;
+        }
+        if (shadowEl) {
+          const sScale = Math.max(0.55, 1 - liftY / 110);
+          shadowEl.style.transform = `translateX(${tx.toFixed(1)}px) scale(${sScale.toFixed(2)})`;
+          shadowEl.style.opacity = String(Math.max(0.25, 0.9 - liftY / 90).toFixed(2));
+        }
+      },
+      onDone: () => {
+        playDiceClack(0.28, 0.88);
+        tabletopState.diceRolling = false;
+        tabletopState.diceHistory.unshift({ label: 'W6', value: String(rolled), special: rolled === 6 ? 'crit' : '' });
+        tabletopState.diceHistory = tabletopState.diceHistory.slice(0, 6);
+        if (rolled === 6) {
+          triggerDiceBurst('#f0cf85', 24);
+          playCritChime();
+        }
+        renderTabletop();
+      }
+    });
   } else {
     const isHeads = Math.random() < 0.5;
+    const prevDeg = tabletopState.coinSpinCount * 1080 + (tabletopState.coinResult === 'Zahl' ? 180 : 0);
     tabletopState.coinResult = isHeads ? 'Kopf' : 'Zahl';
     tabletopState.coinSpinCount += 1;
+    const targetDeg = tabletopState.coinSpinCount * 1080 + (isHeads ? 0 : 180);
     renderTabletop();
 
-    setTimeout(() => {
-      tabletopState.diceRolling = false;
-      tabletopState.diceHistory.unshift({ label: 'Münze', value: tabletopState.coinResult, special: isHeads ? 'crit' : '' });
-      tabletopState.diceHistory = tabletopState.diceHistory.slice(0, 6);
-      triggerDiceBurst('#d4a853', 18);
-      renderTabletop();
-    }, 700);
+    playCoinRing();
+
+    runPhysicsDiceAnimation({
+      duration: 860,
+      onBounce1: () => playDiceClack(0.45, 1.5),
+      onBounce2: () => playDiceClack(0.22, 1.4),
+      onFrame: (p, ease, liftY) => {
+        const coinEl = document.getElementById('df-coin-el');
+        const shadowEl = document.getElementById('df-dice-shadow');
+        const ry = prevDeg + (targetDeg - prevDeg) * ease;
+        const rx = Math.sin(p * Math.PI) * 24;
+        if (coinEl) {
+          coinEl.style.transform = `translate3d(0, ${(-liftY * 1.15).toFixed(1)}px, 0) rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg)`;
+        }
+        if (shadowEl) {
+          const sScale = Math.max(0.45, 1 - liftY / 95);
+          shadowEl.style.transform = `scale(${sScale.toFixed(2)})`;
+          shadowEl.style.opacity = String(Math.max(0.2, 0.88 - liftY / 85).toFixed(2));
+        }
+      },
+      onDone: () => {
+        tabletopState.diceRolling = false;
+        tabletopState.diceHistory.unshift({ label: 'Münze', value: tabletopState.coinResult, special: isHeads ? 'crit' : '' });
+        tabletopState.diceHistory = tabletopState.diceHistory.slice(0, 6);
+        triggerDiceBurst('#d4a853', 18);
+        renderTabletop();
+      }
+    });
   }
 }
 
 function rollPodStartPlayer() {
+  getAudioContext();
+  playDiceClack(0.8, 1.1);
+  setTimeout(() => playDiceClack(0.55, 0.95), 110);
+
   const count = Math.max(2, tabletopState.playerCount);
   let rolls = [];
   let winnerIdx = 0;
@@ -1008,6 +1308,7 @@ function rollPodStartPlayer() {
 
   tabletopState.highRollResults = { rolls, winnerIdx };
   triggerDiceBurst('#f0cf85', 28);
+  setTimeout(() => playCritChime(), 160);
   renderTabletop();
 }
 
@@ -1024,16 +1325,19 @@ function renderTabletop() {
   const artEl = document.getElementById('tabletop-bg-art');
   const auraEl = document.getElementById('tabletop-bg-aura');
   const subtitleEl = document.getElementById('tabletop-commander-label');
+  const diceColors = getDiceStageColors();
+  const isCommanderTheme = tabletopState.diceStageTheme === 'commander';
   if (artEl) {
     const safeUrl = String(p0.commanderImage || '').replace(/'/g, '%27').replace(/"/g, '%22');
-    artEl.style.backgroundImage = tabletopState.mode === 'dice' && safeUrl ? `url('${safeUrl}')` : 'none';
+    artEl.style.backgroundImage = tabletopState.mode === 'dice' && isCommanderTheme && safeUrl ? `url('${safeUrl}')` : 'none';
   }
   if (auraEl) {
-    auraEl.style.background = tabletopState.mode === 'dice' ? buildPlayerManaBackground(p0.colors) : 'none';
+    auraEl.style.background = tabletopState.mode === 'dice' ? buildPlayerManaBackground(diceColors) : 'none';
   }
   if (subtitleEl) {
+    const themeLabel = DICE_STAGE_THEMES.find(t => t.key === tabletopState.diceStageTheme)?.label || 'Commander';
     subtitleEl.textContent = tabletopState.mode === 'dice'
-      ? `${p0.name} · ${getColorComboLabel(p0.colors)}`
+      ? `3D-Würfelbühne · ${isCommanderTheme ? `${p0.name} (${getColorComboLabel(p0.colors)})` : themeLabel}`
       : 'Tippe auf die Mana-Farben pro Spieler für eigene Land-Effekte';
   }
 
@@ -1192,32 +1496,39 @@ function renderTabletop() {
     let diceStageHtml = '';
     if (tabletopState.diceType === 'd20') {
       const spinAngle = tabletopState.d20SpinCount * 720;
+      const strokeCol = isCrit ? '#fde047' : isFail ? '#f87171' : '#d4a853';
       diceStageHtml = `
-        <button onclick="rollTabletopDice()" class="df-d20-wrap group focus:outline-none">
-          <div class="df-d20-crystal ${tabletopState.diceRolling ? 'is-rolling' : ''} ${isCrit ? 'is-crit' : ''} ${isFail ? 'is-fail' : ''}" style="transform: rotateY(${spinAngle}deg) rotateX(${tabletopState.diceRolling ? 32 : 8}deg);">
-            <svg class="w-40 h-40" viewBox="0 0 200 200">
+        <button onclick="rollTabletopDice()" class="df-dice-arena df-d20-wrap group focus:outline-none">
+          <div id="df-d20-el" class="df-d20-crystal ${isCrit ? 'is-crit' : ''} ${isFail ? 'is-fail' : ''}" style="transform: rotateY(${spinAngle}deg) rotateX(8deg);">
+            <!-- Hintere 3D-Tiefe-Ebene -->
+            <svg class="df-d20-layer-back w-40 h-40" viewBox="0 0 200 200">
+              <polygon points="100,10 178,55 178,145 100,190 22,145 22,55" fill="#090a0f" stroke="${strokeCol}" stroke-opacity="0.45" stroke-width="5" stroke-linejoin="round"/>
+            </svg>
+            <!-- Vordere Facetten-Ebene -->
+            <svg class="df-d20-layer-front w-40 h-40" viewBox="0 0 200 200">
               <defs>
                 <linearGradient id="d20grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#272b3b"/>
-                  <stop offset="50%" stop-color="#141720"/>
-                  <stop offset="100%" stop-color="#0b0c10"/>
+                  <stop offset="0%" stop-color="#2e3447"/>
+                  <stop offset="48%" stop-color="#141722"/>
+                  <stop offset="100%" stop-color="#090a0f"/>
                 </linearGradient>
               </defs>
-              <polygon points="100,10 178,55 178,145 100,190 22,145 22,55" fill="url(#d20grad)" stroke="${isCrit ? '#fde047' : isFail ? '#f87171' : '#d4a853'}" stroke-width="3.5" stroke-linejoin="round"/>
-              <polygon points="100,44 150,132 50,132" fill="rgba(212,168,83,0.10)" stroke="${isCrit ? '#fde047' : '#d4a853'}" stroke-width="2" stroke-linejoin="round"/>
-              <line x1="100" y1="10" x2="100" y2="44" stroke="rgba(212,168,83,0.55)" stroke-width="1.8"/>
-              <line x1="178" y1="55" x2="100" y2="44" stroke="rgba(212,168,83,0.4)" stroke-width="1.5"/>
-              <line x1="22" y1="55" x2="100" y2="44" stroke="rgba(212,168,83,0.4)" stroke-width="1.5"/>
+              <polygon points="100,10 178,55 178,145 100,190 22,145 22,55" fill="url(#d20grad)" stroke="${strokeCol}" stroke-width="3.5" stroke-linejoin="round"/>
+              <polygon points="100,44 150,132 50,132" fill="rgba(212,168,83,0.12)" stroke="${strokeCol}" stroke-width="2" stroke-linejoin="round"/>
+              <line x1="100" y1="10" x2="100" y2="44" stroke="rgba(212,168,83,0.6)" stroke-width="1.8"/>
+              <line x1="178" y1="55" x2="100" y2="44" stroke="rgba(212,168,83,0.45)" stroke-width="1.5"/>
+              <line x1="22" y1="55" x2="100" y2="44" stroke="rgba(212,168,83,0.45)" stroke-width="1.5"/>
               <line x1="178" y1="55" x2="150" y2="132" stroke="rgba(212,168,83,0.45)" stroke-width="1.5"/>
               <line x1="22" y1="55" x2="50" y2="132" stroke="rgba(212,168,83,0.45)" stroke-width="1.5"/>
               <line x1="178" y1="145" x2="150" y2="132" stroke="rgba(212,168,83,0.5)" stroke-width="1.5"/>
               <line x1="22" y1="145" x2="50" y2="132" stroke="rgba(212,168,83,0.5)" stroke-width="1.5"/>
-              <line x1="100" y1="190" x2="150" y2="132" stroke="rgba(212,168,83,0.55)" stroke-width="1.8"/>
-              <line x1="100" y1="190" x2="50" y2="132" stroke="rgba(212,168,83,0.55)" stroke-width="1.8"/>
+              <line x1="100" y1="190" x2="150" y2="132" stroke="rgba(212,168,83,0.6)" stroke-width="1.8"/>
+              <line x1="100" y1="190" x2="50" y2="132" stroke="rgba(212,168,83,0.6)" stroke-width="1.8"/>
             </svg>
-            <span class="df-d20-number ${isCrit ? 'text-gold-300' : isFail ? 'text-red-400' : 'text-white'}">${tabletopState.diceRolling ? '…' : tabletopState.diceValue}</span>
+            <span id="df-d20-num" class="df-d20-number ${isCrit ? 'text-gold-300' : isFail ? 'text-red-400' : 'text-white'}">${tabletopState.diceValue}</span>
           </div>
-          <p class="text-[11px] font-medium ${isCrit ? 'text-gold-300' : isFail ? 'text-red-300' : 'text-zinc-300'} mt-3">
+          <div id="df-dice-shadow" class="df-dice-shadow"></div>
+          <p class="text-[11px] font-medium ${isCrit ? 'text-gold-300' : isFail ? 'text-red-300' : 'text-zinc-300'} mt-2">
             ${isCrit ? 'Natural 20!' : isFail ? 'Kritische 1!' : 'Zum Würfeln auf den W20 tippen'}
           </p>
         </button>
@@ -1235,9 +1546,9 @@ function renderTabletop() {
         return `<div class="df-cube-face ${cls}">${dots}</div>`;
       };
       diceStageHtml = `
-        <button onclick="rollTabletopDice()" class="flex flex-col items-center focus:outline-none py-4">
+        <button onclick="rollTabletopDice()" class="df-dice-arena focus:outline-none">
           <div class="df-cube-scene">
-            <div class="df-cube" style="transform: rotateX(${tabletopState.d6Rot.x}deg) rotateY(${tabletopState.d6Rot.y}deg);">
+            <div id="df-d6-el" class="df-cube" style="transform: rotateX(${tabletopState.d6Rot.x}deg) rotateY(${tabletopState.d6Rot.y}deg);">
               ${renderFace(1, 'face-1')}
               ${renderFace(2, 'face-2')}
               ${renderFace(3, 'face-3')}
@@ -1246,7 +1557,8 @@ function renderTabletop() {
               ${renderFace(6, 'face-6')}
             </div>
           </div>
-          <p class="text-[11px] font-medium text-zinc-300 mt-7">
+          <div id="df-dice-shadow" class="df-dice-shadow"></div>
+          <p class="text-[11px] font-medium text-zinc-300 mt-2">
             ${tabletopState.diceRolling ? 'Würfelt…' : `Ergebnis: ${tabletopState.diceValue} · Tippen zum Würfeln`}
           </p>
         </button>
@@ -1254,9 +1566,9 @@ function renderTabletop() {
     } else {
       const spinDeg = tabletopState.coinSpinCount * 1080 + (tabletopState.coinResult === 'Zahl' ? 180 : 0);
       diceStageHtml = `
-        <button onclick="rollTabletopDice()" class="flex flex-col items-center focus:outline-none py-3">
+        <button onclick="rollTabletopDice()" class="df-dice-arena focus:outline-none">
           <div class="df-coin-scene">
-            <div class="df-coin" style="transform: rotateY(${spinDeg}deg);">
+            <div id="df-coin-el" class="df-coin" style="transform: rotateY(${spinDeg}deg);">
               <div class="df-coin-side df-coin-heads">
                 <svg class="w-12 h-12 text-gold-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                   <path d="M12 2L3.5 7v10L12 22l8.5-5V7L12 2z"/>
@@ -1273,7 +1585,8 @@ function renderTabletop() {
               </div>
             </div>
           </div>
-          <p class="text-[11px] font-medium text-zinc-300 mt-5">
+          <div id="df-dice-shadow" class="df-dice-shadow"></div>
+          <p class="text-[11px] font-medium text-zinc-300 mt-2">
             ${tabletopState.diceRolling ? 'Wirft Münze…' : `Ergebnis: ${tabletopState.coinResult} · Tippen zum Werfen`}
           </p>
         </button>
@@ -1314,6 +1627,18 @@ function renderTabletop() {
       </div>
     ` : '';
 
+    const stageThemeBarHtml = `
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+        ${DICE_STAGE_THEMES.map(t => `
+          <button onclick="setDiceStageTheme('${t.key}')" class="shrink-0 px-2.5 py-1 rounded-lg border text-[10px] font-semibold transition active:scale-95 ${
+            tabletopState.diceStageTheme === t.key
+              ? 'bg-gold-400/20 border-gold-400/50 text-gold-200'
+              : 'bg-black/45 border-white/12 text-zinc-300 hover:border-white/25'
+          }">${escapeHtml(t.label)}</button>
+        `).join('')}
+      </div>
+    `;
+
     content.innerHTML = `
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-1.5">
@@ -1327,13 +1652,18 @@ function renderTabletop() {
             }">${d.label}</button>
           `).join('')}
         </div>
-        <button onclick="openTabletopPlayerModal(0)" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/15 text-[11px] font-semibold text-zinc-200 active:scale-95">
-          <span class="flex items-center gap-0.5">${renderIdentityPips(p0.colors)}</span>
-          <span>Bühne</span>
+        <button onclick="toggleTabletopSound()" class="px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition active:scale-95 ${
+          tabletopState.soundEnabled
+            ? 'bg-gold-400/18 border-gold-400/45 text-gold-200'
+            : 'bg-black/45 border-white/15 text-zinc-400'
+        }">
+          ${tabletopState.soundEnabled ? 'Ton: An' : 'Ton: Aus'}
         </button>
       </div>
 
-      <div class="flex-1 flex flex-col items-center justify-center min-h-[260px]">
+      ${stageThemeBarHtml}
+
+      <div class="flex-1 flex flex-col items-center justify-center min-h-[250px]">
         ${diceStageHtml}
       </div>
 
