@@ -40,6 +40,15 @@ const GUILD_NAMES = {
   WUBRG: '5-Farbig'
 };
 
+function toScryfallArtCrop(url) {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  if (s.includes('cards.scryfall.io/')) {
+    return s.replace(/\/(?:small|normal|large|png|border_crop)\//, '/art_crop/');
+  }
+  return s;
+}
+
 function getColorComboLabel(colors) {
   const order = ['W', 'U', 'B', 'R', 'G'];
   const key = order.filter(c => (colors || []).includes(c)).join('');
@@ -260,6 +269,128 @@ const playerFlashTimers = [null, null, null, null];
 let wakeLockSentinel = null;
 
 // ==========================================
+// PROCEDURALE KINO-VFX SPRITE-TEXTUREN (RAUCH, FEUER, BLOOM — EINMALIG GEBACKEN)
+// ==========================================
+let vfxSprites = null;
+
+function createOffscreenCanvas(w, h) {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+function bakeSmokePuffSprite(coreRgb, midRgb, opacity = 0.85, seed = 1) {
+  const size = 160;
+  const c = createOffscreenCanvas(size, size);
+  if (!c) return null;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+
+  let s = seed * 9301 + 49297;
+  const rand = () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
+
+  // 22 überlappende turbulente Rauch-Lappen ergeben eine echte volumetrische Wolken-Textur!
+  for (let i = 0; i < 22; i++) {
+    const angle = rand() * Math.PI * 2;
+    const dist = Math.pow(rand(), 0.8) * size * 0.24;
+    const lx = size * 0.5 + Math.cos(angle) * dist;
+    const ly = size * 0.5 + Math.sin(angle) * dist;
+    const lr = size * (0.14 + rand() * 0.19);
+    const a = (0.09 + rand() * 0.11) * opacity;
+    const useCore = i % 3 === 0;
+    const rgb = useCore ? coreRgb : midRgb;
+
+    const g = ctx.createRadialGradient(lx, ly, 0, lx, ly, lr);
+    g.addColorStop(0, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a})`);
+    g.addColorStop(0.55, `rgba(${midRgb[0]}, ${midRgb[1]}, ${midRgb[2]}, ${a * 0.48})`);
+    g.addColorStop(1, `rgba(${midRgb[0]}, ${midRgb[1]}, ${midRgb[2]}, 0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return c;
+}
+
+function bakeFlameSprite() {
+  const w = 96, h = 160;
+  const c = createOffscreenCanvas(w, h);
+  if (!c) return null;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+
+  // Realistische geschichtete Feuerzunge (heißer Kern -> Orange -> Glutrot)
+  const layers = [
+    { x: w * 0.5, y: h * 0.72, rx: w * 0.46, ry: h * 0.58, stops: [[0, 'rgba(239,68,68,0.65)'], [0.55, 'rgba(185,28,28,0.28)'], [1, 'rgba(0,0,0,0)']] },
+    { x: w * 0.5, y: h * 0.76, rx: w * 0.34, ry: h * 0.44, stops: [[0, 'rgba(251,146,60,0.85)'], [0.6, 'rgba(234,88,12,0.35)'], [1, 'rgba(0,0,0,0)']] },
+    { x: w * 0.5, y: h * 0.82, rx: w * 0.20, ry: h * 0.28, stops: [[0, 'rgba(254,249,195,0.95)'], [0.55, 'rgba(253,224,71,0.5)'], [1, 'rgba(0,0,0,0)']] }
+  ];
+  for (const L of layers) {
+    ctx.save();
+    ctx.translate(L.x, L.y);
+    ctx.scale(1, L.ry / L.rx);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, L.rx);
+    L.stops.forEach(([off, col]) => g.addColorStop(off, col));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, L.rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  return c;
+}
+
+function bakeGlowSprite(rgb) {
+  const size = 64;
+  const c = createOffscreenCanvas(size, size);
+  if (!c) return null;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+  g.addColorStop(0.22, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.78)`);
+  g.addColorStop(0.55, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.22)`);
+  g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  return c;
+}
+
+function ensureVfxSprites() {
+  if (vfxSprites) return vfxSprites;
+  vfxSprites = {
+    swampPurple: bakeSmokePuffSprite([147, 51, 234], [59, 7, 100], 1.15, 11),
+    swampTeal: bakeSmokePuffSprite([45, 212, 191], [15, 118, 110], 0.95, 23),
+    swampDark: bakeSmokePuffSprite([28, 12, 46], [10, 6, 18], 1.25, 37),
+    volcanoSmoke: bakeSmokePuffSprite([75, 22, 12], [22, 10, 8], 1.15, 41),
+    volcanoGlow: bakeSmokePuffSprite([249, 115, 22], [185, 28, 28], 1.0, 53),
+    seaMist: bakeSmokePuffSprite([125, 211, 252], [14, 116, 144], 0.95, 67),
+    forestMist: bakeSmokePuffSprite([74, 222, 128], [20, 83, 45], 0.85, 79),
+    holyHaze: bakeSmokePuffSprite([254, 240, 185], [212, 168, 83], 0.9, 89),
+    voidMist: bakeSmokePuffSprite([148, 163, 184], [51, 65, 85], 0.85, 97),
+    flame: bakeFlameSprite(),
+    glowFire: bakeGlowSprite([251, 146, 60]),
+    glowPurple: bakeGlowSprite([192, 132, 252]),
+    glowTeal: bakeGlowSprite([45, 212, 191]),
+    glowCyan: bakeGlowSprite([56, 189, 248]),
+    glowGold: bakeGlowSprite([253, 224, 71]),
+    glowGreen: bakeGlowSprite([163, 230, 53])
+  };
+  return vfxSprites;
+}
+
+function generateLightningPath(x1, y1, x2, y2, displace, depth) {
+  if (depth === 0) return [[x1, y1], [x2, y2]];
+  const mx = (x1 + x2) * 0.5 + (Math.random() - 0.5) * displace;
+  const my = (y1 + y2) * 0.5 + (Math.random() - 0.5) * displace;
+  const left = generateLightningPath(x1, y1, mx, my, displace * 0.55, depth - 1);
+  const right = generateLightningPath(mx, my, x2, y2, displace * 0.55, depth - 1);
+  return left.concat(right.slice(1));
+}
+
+// ==========================================
 // REALISTISCHE HIDPI MAGIC MANA-LAND PARTIKEL- & SHADER-ENGINE
 // ==========================================
 let fxRafId = null;
@@ -278,25 +409,30 @@ function createManaWorld(colors, w, h) {
     width: w,
     height: h,
     t: Math.random() * 100,
-    // Mehrschichtiger volumetrischer Nebel & Rauch
+    // Mehrschichtige rotierende Rauch-/Nebelwolken (Sprites!)
     smoke: [],
-    // B (Sumpf): Realistische zähflüssige Sumpfblasen + Doppel-Ringe + Spritzer + Irrlichter
+    // B (Sumpf): Große 3D-Gasblasen + Doppel-Ringe + Spritzer + Gas-Puffs + Seelen-Irrlichter
     bubbles: [],
     pops: [],
     splashes: [],
+    gasPuffs: [],
     wisps: [],
-    // R (Gebirge): Glühende Lava-Risse + Kometen-Feuerfunken + glimmende Asche
+    // R (Gebirge): Lodernde Flammenzungen + Lava-Risse + Funkensturm + glimmende Asche
+    flames: [],
     cracks: [],
     embers: [],
     ashes: [],
-    // W (Ebene): Kathedralen-Sonnenstrahlen + weiches Gold-Bokeh + 4-Zack-Lichtsterne
+    // W (Ebene): Kathedralen-Sonnenstrahlen + Gold-Bokeh + Lichtsterne + Engelsfedern
     rays: [],
     goldDust: [],
-    // U (Insel): Lichtbrechungs-Kaustiken + arkaner Runenring + aufsteigende Luftblasen
+    feathers: [],
+    // U (Insel): Kaustiken + knisternde Arkan-Blitze + Runenring + Wasserblasen
     caustics: [],
+    bolts: [],
+    nextBoltIn: 0.7 + Math.random() * 1.4,
     orbs: [],
     runes: [],
-    // G (Wald): Blätterdach-Sonnenstrahlen + wandernde Glühwürmchen + 3D-taumelnde Blätter
+    // G (Wald): Blätterdach-Strahlen + Glühwürmchen mit Leuchtspur + 3D-Blätter
     canopyRays: [],
     fireflies: [],
     leaves: [],
@@ -306,156 +442,174 @@ function createManaWorld(colors, w, h) {
     impulses: []
   };
 
-  // --- SCHWARZ (SUMPF): Volumetrischer Sumpfnebel, glänzende Gasblasen & Irrlichter ---
-  if (has('B')) {
-    const smokeN = Math.max(7, Math.round(12 * densityScale));
-    for (let i = 0; i < smokeN; i++) {
-      const layer = i % 3;
+  const addSmoke = (spriteKey, count, speedMul = 1, additive = false, yMin = 0.35, sizeMul = 1) => {
+    for (let i = 0; i < count; i++) {
       world.smoke.push({
+        spriteKey,
+        additive,
         x: Math.random() * w,
-        y: h * (0.45 + Math.random() * 0.68),
-        rx: Math.min(w, h) * (0.34 + Math.random() * 0.36),
-        ry: Math.min(w, h) * (0.18 + Math.random() * 0.22),
-        vx: (Math.random() - 0.5) * (0.18 + layer * 0.12),
-        vy: -(0.08 + Math.random() * 0.18),
-        color: layer === 0
-          ? 'rgba(88, 28, 135, 0.26)'
-          : layer === 1
-            ? 'rgba(13, 148, 136, 0.14)'
-            : 'rgba(24, 12, 42, 0.34)',
+        y: h * yMin + Math.random() * h * (1.15 - yMin),
+        size: Math.min(w, h) * (0.42 + Math.random() * 0.44) * sizeMul,
+        vx: (Math.random() - 0.5) * 0.38 * speedMul,
+        vy: -(0.16 + Math.random() * 0.32) * speedMul,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 0.008 * speedMul,
+        alpha: 0.42 + Math.random() * 0.34,
         phase: Math.random() * Math.PI * 2
       });
     }
-    const bubN = Math.max(9, Math.round(17 * densityScale));
+  };
+
+  // --- SCHWARZ (SUMPF): Dichter wabernder Sumpfnebel, große blubbernde Gasblasen & Irrlichter ---
+  if (has('B')) {
+    addSmoke('swampDark', Math.max(5, Math.round(7 * densityScale)), 0.9, false, 0.42, 1.15);
+    addSmoke('swampPurple', Math.max(6, Math.round(10 * densityScale)), 1.0, true, 0.35, 1.05);
+    addSmoke('swampTeal', Math.max(4, Math.round(6 * densityScale)), 1.1, true, 0.55, 0.85);
+
+    const bubN = Math.max(12, Math.round(22 * densityScale));
     for (let i = 0; i < bubN; i++) {
       world.bubbles.push({
         x: Math.random() * w,
-        y: h * 0.38 + Math.random() * h * 0.72,
-        r: 3.0 + Math.random() * 7.2,
-        vy: -(0.24 + Math.random() * 0.46),
-        popY: h * (0.16 + Math.random() * 0.48),
+        y: h * 0.30 + Math.random() * h * 0.82,
+        r: 4.0 + Math.random() * 10.5,
+        vy: -(0.32 + Math.random() * 0.58),
+        popY: h * (0.14 + Math.random() * 0.52),
         phase: Math.random() * Math.PI * 2,
-        wobbleSpeed: 0.04 + Math.random() * 0.04,
-        hue: i % 3 === 0 ? '#2dd4bf' : i % 3 === 1 ? '#c084fc' : '#a855f7'
+        wobbleSpeed: 0.05 + Math.random() * 0.05,
+        hue: i % 3 === 0 ? '#2dd4bf' : i % 3 === 1 ? '#d8b4fe' : '#a855f7'
       });
     }
-    const wispN = Math.max(5, Math.round(10 * densityScale));
+    const wispN = Math.max(8, Math.round(14 * densityScale));
     for (let i = 0; i < wispN; i++) {
       world.wisps.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: 1.5 + Math.random() * 2.5,
-        vy: -(0.16 + Math.random() * 0.28),
+        size: 2.2 + Math.random() * 3.0,
+        vy: -(0.28 + Math.random() * 0.44),
         phase: Math.random() * Math.PI * 2,
-        color: i % 2 === 0 ? '#c084fc' : '#34d399'
+        trail: [],
+        spriteKey: i % 2 === 0 ? 'glowPurple' : 'glowTeal'
       });
     }
   }
 
-  // --- ROT (GEBIRGE / VULKAN): Glühende Lava-Risse, Funken-Schweife & Vulkanasche ---
+  // --- ROT (GEBIRGE / VULKAN): Lodernde Flammen, dichter Vulkanrauch & wilder Funkensturm ---
   if (has('R')) {
-    const crackCount = Math.max(3, Math.round(5 * densityScale));
-    for (let i = 0; i < crackCount; i++) {
-      const pts = [];
-      let cx = w * (0.08 + (i / crackCount) * 0.84 + (Math.random() - 0.5) * 0.08);
-      let cy = h;
-      pts.push({ x: cx, y: cy });
-      const segs = 4 + Math.floor(Math.random() * 3);
-      for (let s = 1; s <= segs; s++) {
-        cx += (Math.random() - 0.5) * 34;
-        cy -= (h * 0.24) / segs + Math.random() * 8;
-        pts.push({ x: cx, y: cy });
-      }
-      world.cracks.push({ pts, phase: Math.random() * Math.PI * 2, width: 1.2 + Math.random() * 1.4 });
-    }
-    const smokeN = Math.max(5, Math.round(8 * densityScale));
-    for (let i = 0; i < smokeN; i++) {
-      world.smoke.push({
-        x: Math.random() * w,
-        y: h * 0.45 + Math.random() * h * 0.65,
-        rx: Math.min(w, h) * (0.28 + Math.random() * 0.30),
-        ry: Math.min(w, h) * (0.20 + Math.random() * 0.20),
-        vx: (Math.random() - 0.5) * 0.35,
-        vy: -(0.22 + Math.random() * 0.35),
-        color: i % 2 === 0 ? 'rgba(185, 28, 28, 0.20)' : 'rgba(28, 12, 8, 0.34)',
-        phase: Math.random() * Math.PI * 2
+    addSmoke('volcanoSmoke', Math.max(5, Math.round(8 * densityScale)), 1.15, false, 0.40, 1.05);
+    addSmoke('volcanoGlow', Math.max(5, Math.round(8 * densityScale)), 1.3, true, 0.55, 0.95);
+
+    const flameN = Math.max(8, Math.round(14 * densityScale));
+    for (let i = 0; i < flameN; i++) {
+      world.flames.push({
+        x: (w / flameN) * (i + 0.5) + (Math.random() - 0.5) * 26,
+        width: (w / flameN) * (1.8 + Math.random() * 1.1),
+        height: h * (0.24 + Math.random() * 0.22),
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.07 + Math.random() * 0.06
       });
     }
-    const emberN = Math.max(18, Math.round(36 * densityScale));
+    const crackCount = Math.max(4, Math.round(6 * densityScale));
+    for (let i = 0; i < crackCount; i++) {
+      const pts = [];
+      let cx = w * (0.06 + (i / crackCount) * 0.88 + (Math.random() - 0.5) * 0.08);
+      let cy = h;
+      pts.push({ x: cx, y: cy });
+      const segs = 5 + Math.floor(Math.random() * 3);
+      for (let s = 1; s <= segs; s++) {
+        cx += (Math.random() - 0.5) * 40;
+        cy -= (h * 0.28) / segs + Math.random() * 9;
+        pts.push({ x: cx, y: cy });
+      }
+      world.cracks.push({ pts, phase: Math.random() * Math.PI * 2, width: 1.5 + Math.random() * 1.6 });
+    }
+    const emberN = Math.max(26, Math.round(52 * densityScale));
     for (let i = 0; i < emberN; i++) {
       world.embers.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: 1.1 + Math.random() * 2.4,
-        vy: -(0.95 + Math.random() * 2.1),
-        vx: (Math.random() - 0.5) * 0.75,
+        size: 1.4 + Math.random() * 3.0,
+        vy: -(1.25 + Math.random() * 2.8),
+        vx: (Math.random() - 0.4) * 1.15,
         phase: Math.random() * Math.PI * 2,
-        curl: 0.04 + Math.random() * 0.05,
+        curl: 0.045 + Math.random() * 0.055,
         hot: i % 3 === 0
       });
     }
-    const ashN = Math.max(8, Math.round(14 * densityScale));
+    const ashN = Math.max(10, Math.round(18 * densityScale));
     for (let i = 0; i < ashN; i++) {
       world.ashes.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: 1.4 + Math.random() * 2.6,
-        vy: -(0.25 + Math.random() * 0.45),
-        vx: (Math.random() - 0.5) * 0.4,
+        size: 1.8 + Math.random() * 3.2,
+        vy: -(0.35 + Math.random() * 0.55),
+        vx: (Math.random() - 0.4) * 0.6,
         rot: Math.random() * Math.PI * 2,
         phase: Math.random() * Math.PI * 2
       });
     }
   }
 
-  // --- WEISS (EBENE / SONNENTEMPEL): Kathedralen-Strahlen, Gold-Bokeh & Lichtsterne ---
+  // --- WEISS (EBENE / SONNENTEMPEL): Dramatische Kathedralen-Strahlen, Lichtstaub & Engelsfedern ---
   if (has('W')) {
-    for (let i = 0; i < 5; i++) {
+    addSmoke('holyHaze', Math.max(4, Math.round(6 * densityScale)), 0.65, true, 0.05, 1.1);
+    for (let i = 0; i < 6; i++) {
       world.rays.push({
-        x: w * (0.04 + i * 0.22),
-        width: w * (0.11 + Math.random() * 0.11),
+        x: w * (0.02 + i * 0.19),
+        width: w * (0.12 + Math.random() * 0.11),
         phase: Math.random() * Math.PI * 2,
-        speed: 0.010 + Math.random() * 0.010,
-        tilt: w * (0.14 + Math.random() * 0.10)
+        speed: 0.012 + Math.random() * 0.011,
+        tilt: w * (0.16 + Math.random() * 0.12)
       });
     }
-    const dustN = Math.max(16, Math.round(28 * densityScale));
+    const dustN = Math.max(22, Math.round(38 * densityScale));
     for (let i = 0; i < dustN; i++) {
       world.goldDust.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: i % 5 === 0 ? 4.5 + Math.random() * 5.5 : 1.0 + Math.random() * 2.2,
+        size: i % 5 === 0 ? 6 + Math.random() * 7 : 1.3 + Math.random() * 2.5,
         bokeh: i % 5 === 0,
-        star: i % 4 === 1,
-        vy: -(0.14 + Math.random() * 0.34),
+        star: i % 3 === 1,
+        vy: -(0.20 + Math.random() * 0.44),
         phase: Math.random() * Math.PI * 2,
         color: i % 3 === 0 ? '#ffffff' : '#fde68a'
       });
     }
+    const featherN = Math.max(4, Math.round(7 * densityScale));
+    for (let i = 0; i < featherN; i++) {
+      world.feathers.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        size: 7 + Math.random() * 6,
+        rot: Math.random() * Math.PI * 2,
+        vy: 0.18 + Math.random() * 0.28,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
   }
 
-  // --- BLAU (INSEL / ARKANES MEER): Realistische Wasser-Kaustiken, Wellen & Runen ---
+  // --- BLAU (INSEL / ARKANES MEER): Knisternde Arkan-Blitze, Kaustiken, Meer-Nebel & Runen ---
   if (has('U')) {
-    const caustN = Math.max(4, Math.round(7 * densityScale));
+    addSmoke('seaMist', Math.max(5, Math.round(8 * densityScale)), 0.85, true, 0.30, 1.0);
+    const caustN = Math.max(5, Math.round(9 * densityScale));
     for (let i = 0; i < caustN; i++) {
       world.caustics.push({
         x: Math.random() * w,
-        y: h * (0.12 + Math.random() * 0.72),
-        rx: w * (0.16 + Math.random() * 0.18),
-        ry: h * (0.05 + Math.random() * 0.07),
+        y: h * (0.10 + Math.random() * 0.78),
+        rx: w * (0.18 + Math.random() * 0.20),
+        ry: h * (0.05 + Math.random() * 0.08),
         phase: Math.random() * Math.PI * 2,
-        speed: 0.015 + Math.random() * 0.015
+        speed: 0.018 + Math.random() * 0.018
       });
     }
-    const orbN = Math.max(14, Math.round(24 * densityScale));
+    const orbN = Math.max(18, Math.round(32 * densityScale));
     for (let i = 0; i < orbN; i++) {
       world.orbs.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: 1.4 + Math.random() * 3.6,
+        size: 1.8 + Math.random() * 4.4,
         isBubble: i % 2 === 0,
-        vx: (Math.random() - 0.3) * 0.32,
-        vy: -(0.20 + Math.random() * 0.44),
+        vx: (Math.random() - 0.3) * 0.42,
+        vy: -(0.28 + Math.random() * 0.56),
         phase: Math.random() * Math.PI * 2,
         color: i % 2 === 0 ? '#38bdf8' : '#7dd3fc'
       });
@@ -463,60 +617,63 @@ function createManaWorld(colors, w, h) {
     world.runes.push({
       x: w * 0.5,
       y: h * 0.5,
-      r: Math.min(w, h) * 0.34,
+      r: Math.min(w, h) * 0.37,
       rot: Math.random() * Math.PI * 2
     });
   }
 
-  // --- GRÜN (WALD / URWALD): Blätterdach-Licht, echte Glühwürmchen & 3D-Blätter ---
+  // --- GRÜN (WALD / URWALD): Smaragd-Nebel, Glühwürmchen-Schwarm mit Spur & 3D-Blätter ---
   if (has('G')) {
-    for (let i = 0; i < 3; i++) {
+    addSmoke('forestMist', Math.max(4, Math.round(7 * densityScale)), 0.7, true, 0.35, 1.05);
+    for (let i = 0; i < 4; i++) {
       world.canopyRays.push({
-        x: w * (0.15 + i * 0.32),
-        width: w * (0.13 + Math.random() * 0.08),
+        x: w * (0.10 + i * 0.26),
+        width: w * (0.14 + Math.random() * 0.09),
         phase: Math.random() * Math.PI * 2
       });
     }
-    const ffN = Math.max(14, Math.round(24 * densityScale));
+    const ffN = Math.max(18, Math.round(32 * densityScale));
     for (let i = 0; i < ffN; i++) {
       world.fireflies.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: 1.3 + Math.random() * 2.2,
+        size: 1.6 + Math.random() * 2.5,
         angle: Math.random() * Math.PI * 2,
-        speed: 0.28 + Math.random() * 0.45,
+        speed: 0.35 + Math.random() * 0.58,
         phase: Math.random() * Math.PI * 2,
-        pulseSpeed: 0.025 + Math.random() * 0.03,
+        pulseSpeed: 0.03 + Math.random() * 0.035,
+        trail: [],
         color: i % 2 === 0 ? '#d9f99d' : '#4ade80'
       });
     }
-    const leafN = Math.max(6, Math.round(11 * densityScale));
+    const leafN = Math.max(8, Math.round(15 * densityScale));
     for (let i = 0; i < leafN; i++) {
       world.leaves.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: 5.5 + Math.random() * 5.5,
+        size: 6.5 + Math.random() * 6.5,
         rot: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() - 0.5) * 0.025,
+        rotSpeed: (Math.random() - 0.5) * 0.03,
         tumble: Math.random() * Math.PI * 2,
-        tumbleSpeed: 0.03 + Math.random() * 0.03,
-        vy: 0.22 + Math.random() * 0.38,
+        tumbleSpeed: 0.035 + Math.random() * 0.035,
+        vy: 0.28 + Math.random() * 0.45,
         phase: Math.random() * Math.PI * 2,
-        color: i % 3 === 0 ? '#4ade80' : i % 3 === 1 ? '#84cc16' : '#22c55e'
+        color: i % 3 === 0 ? '#4ade80' : i % 3 === 1 ? '#a3e635' : '#16a34a'
       });
     }
   }
 
-  // --- FARBLOS (ÖDNIS): Kristalline Splitter ---
+  // --- FARBLOS (ÖDNIS): Kosmischer Nebel & Kristallsplitter ---
   if (cols.length === 0) {
-    for (let i = 0; i < 22; i++) {
+    addSmoke('voidMist', 6, 0.7, true, 0.25, 1.0);
+    for (let i = 0; i < 28; i++) {
       world.dust.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: 1.5 + Math.random() * 3.0,
-        vy: -(0.18 + Math.random() * 0.32),
+        size: 2.0 + Math.random() * 3.8,
+        vy: -(0.24 + Math.random() * 0.40),
         rot: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() - 0.5) * 0.03,
+        rotSpeed: (Math.random() - 0.5) * 0.035,
         phase: Math.random() * Math.PI * 2
       });
     }
@@ -531,77 +688,78 @@ function drawManaWorld(ctx, world, dt, includeBurst = false) {
   world.t += 0.016 * dt;
   ctx.clearRect(0, 0, w, h);
 
+  const sprites = ensureVfxSprites();
   const has = (c) => world.colors.includes(c);
 
-  // 1) WEISS (EBENE): Kathedralen-Sonnenstrahlen (additiv weich)
+  // 1) WEISS (EBENE): Kathedralen-Sonnenstrahlen & goldene Lichtkrone
   if (has('W') && world.rays.length > 0) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const crown = ctx.createRadialGradient(w * 0.5, 0, 0, w * 0.5, 0, h * 0.65);
-    crown.addColorStop(0, 'rgba(254, 243, 199, 0.16)');
-    crown.addColorStop(0.5, 'rgba(212, 168, 83, 0.06)');
+    const crown = ctx.createRadialGradient(w * 0.5, -h * 0.05, 0, w * 0.5, 0, h * 0.78);
+    crown.addColorStop(0, 'rgba(254, 249, 195, 0.34)');
+    crown.addColorStop(0.45, 'rgba(212, 168, 83, 0.14)');
     crown.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = crown;
-    ctx.fillRect(0, 0, w, h * 0.65);
+    ctx.fillRect(0, 0, w, h * 0.78);
 
     for (const ray of world.rays) {
       ray.phase += ray.speed * dt;
-      const sway = Math.sin(ray.phase * 0.7) * 18;
-      const alpha = 0.05 + 0.045 * (0.5 + 0.5 * Math.sin(ray.phase));
-      const grad = ctx.createLinearGradient(ray.x + sway, 0, ray.x + ray.tilt + sway, h * 0.92);
+      const sway = Math.sin(ray.phase * 0.7) * 24;
+      const alpha = 0.09 + 0.08 * (0.5 + 0.5 * Math.sin(ray.phase));
+      const grad = ctx.createLinearGradient(ray.x + sway, 0, ray.x + ray.tilt + sway, h);
       grad.addColorStop(0, `rgba(254, 249, 195, ${alpha})`);
-      grad.addColorStop(0.55, `rgba(245, 208, 138, ${alpha * 0.42})`);
+      grad.addColorStop(0.55, `rgba(245, 208, 138, ${alpha * 0.48})`);
       grad.addColorStop(1, 'rgba(212, 168, 83, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.moveTo(ray.x - ray.width * 0.32 + sway, 0);
-      ctx.lineTo(ray.x + ray.width * 0.32 + sway, 0);
-      ctx.lineTo(ray.x + ray.width * 0.95 + ray.tilt + sway, h);
-      ctx.lineTo(ray.x - ray.width * 0.15 + ray.tilt + sway, h);
+      ctx.moveTo(ray.x - ray.width * 0.34 + sway, 0);
+      ctx.lineTo(ray.x + ray.width * 0.34 + sway, 0);
+      ctx.lineTo(ray.x + ray.width * 1.05 + ray.tilt + sway, h);
+      ctx.lineTo(ray.x - ray.width * 0.18 + ray.tilt + sway, h);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
   }
 
-  // 2) GRÜN (WALD): Sanfte Smaragd-Lichtstrahlen durchs Blätterdach
+  // 2) GRÜN (WALD): Smaragd-Lichtstrahlen durchs Blätterdach
   if (has('G') && world.canopyRays.length > 0) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const ray of world.canopyRays) {
-      ray.phase += 0.009 * dt;
-      const alpha = 0.035 + 0.03 * (0.5 + 0.5 * Math.sin(ray.phase));
-      const grad = ctx.createLinearGradient(ray.x, 0, ray.x + w * 0.12, h * 0.85);
+      ray.phase += 0.011 * dt;
+      const alpha = 0.065 + 0.055 * (0.5 + 0.5 * Math.sin(ray.phase));
+      const grad = ctx.createLinearGradient(ray.x, 0, ray.x + w * 0.14, h * 0.9);
       grad.addColorStop(0, `rgba(163, 230, 53, ${alpha})`);
-      grad.addColorStop(0.6, `rgba(34, 197, 94, ${alpha * 0.4})`);
+      grad.addColorStop(0.55, `rgba(34, 197, 94, ${alpha * 0.45})`);
       grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.moveTo(ray.x - ray.width * 0.25, 0);
-      ctx.lineTo(ray.x + ray.width * 0.25, 0);
-      ctx.lineTo(ray.x + ray.width * 0.8 + w * 0.1, h);
-      ctx.lineTo(ray.x - ray.width * 0.1 + w * 0.1, h);
+      ctx.moveTo(ray.x - ray.width * 0.28, 0);
+      ctx.lineTo(ray.x + ray.width * 0.28, 0);
+      ctx.lineTo(ray.x + ray.width * 0.85 + w * 0.12, h);
+      ctx.lineTo(ray.x - ray.width * 0.12 + w * 0.12, h);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
   }
 
-  // 3) BLAU (INSEL): Realistische Unterwasser-Kaustiken + schäumende Wellen + Runenring
+  // 3) BLAU (INSEL): Unterwasser-Kaustiken, Ozeanwellen, Runenring & KNISTERNDE ARKAN-BLITZE
   if (has('U')) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const c of world.caustics) {
       c.phase += c.speed * dt;
-      const cx = c.x + Math.sin(c.phase) * 26;
-      const cy = c.y + Math.cos(c.phase * 0.8) * 12;
-      const alpha = 0.05 + 0.05 * (0.5 + 0.5 * Math.sin(c.phase * 1.4));
+      const cx = c.x + Math.sin(c.phase) * 32;
+      const cy = c.y + Math.cos(c.phase * 0.8) * 14;
+      const alpha = 0.09 + 0.09 * (0.5 + 0.5 * Math.sin(c.phase * 1.4));
       ctx.save();
       ctx.translate(cx, cy);
       ctx.scale(1, c.ry / c.rx);
       const g = ctx.createRadialGradient(0, 0, 0, 0, 0, c.rx);
       g.addColorStop(0, `rgba(125, 211, 252, ${alpha})`);
-      g.addColorStop(0.6, `rgba(56, 189, 248, ${alpha * 0.4})`);
+      g.addColorStop(0.6, `rgba(56, 189, 248, ${alpha * 0.45})`);
       g.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -609,15 +767,16 @@ function drawManaWorld(ctx, world, dt, includeBurst = false) {
       ctx.fill();
       ctx.restore();
     }
-    // Feiner rotierender arkaner Runenring
+
+    // Rotierendes arkanes Sigil
     for (const rune of world.runes) {
-      rune.rot += 0.0028 * dt;
-      const pulse = 0.07 + 0.04 * Math.sin(world.t * 1.6);
+      rune.rot += 0.004 * dt;
+      const pulse = 0.14 + 0.08 * Math.sin(world.t * 1.8);
       ctx.save();
       ctx.translate(rune.x, rune.y);
       ctx.rotate(rune.rot);
       ctx.strokeStyle = `rgba(125, 211, 252, ${pulse})`;
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.arc(0, 0, rune.r, 0, Math.PI * 2);
       ctx.stroke();
@@ -633,14 +792,43 @@ function drawManaWorld(ctx, world, dt, includeBurst = false) {
       }
       ctx.restore();
     }
+
+    // Knisternde Arkan-Blitze!
+    world.nextBoltIn -= 0.016 * dt;
+    if (world.nextBoltIn <= 0) {
+      world.nextBoltIn = 1.1 + Math.random() * 2.1;
+      const startX = Math.random() * w;
+      const startY = Math.random() * h * 0.35;
+      const endX = startX + (Math.random() - 0.5) * w * 0.7;
+      const endY = startY + h * (0.35 + Math.random() * 0.45);
+      world.bolts.push({
+        pts: generateLightningPath(startX, startY, endX, endY, 54, 4),
+        life: 1
+      });
+    }
+    for (let i = world.bolts.length - 1; i >= 0; i--) {
+      const bolt = world.bolts[i];
+      bolt.life -= 0.065 * dt;
+      if (bolt.life <= 0) { world.bolts.splice(i, 1); continue; }
+      ctx.beginPath();
+      bolt.pts.forEach(([x, y], idx) => idx === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
+      ctx.strokeStyle = `rgba(56, 189, 248, ${bolt.life * 0.55})`;
+      ctx.lineWidth = 5.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(224, 242, 254, ${bolt.life * 0.95})`;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
     ctx.restore();
 
-    // Mehrschichtige Ozeanwellen mit leuchtendem Wellenkamm
+    // Mehrschichtige Ozeanwellen mit leuchtendem Schaumkamm
     for (let layer = 0; layer < 3; layer++) {
-      const baseY = h * (0.74 + layer * 0.08);
-      const amp = 6 + layer * 3.5;
+      const baseY = h * (0.72 + layer * 0.08);
+      const amp = 7 + layer * 4;
       const freq = 0.015 - layer * 0.003;
-      const speed = (layer % 2 === 0 ? 1.35 : -0.95) * world.t;
+      const speed = (layer % 2 === 0 ? 1.5 : -1.05) * world.t;
       ctx.beginPath();
       ctx.moveTo(0, h);
       const crestPts = [];
@@ -652,145 +840,173 @@ function drawManaWorld(ctx, world, dt, includeBurst = false) {
       ctx.lineTo(w, h);
       ctx.closePath();
       ctx.fillStyle = layer === 0
-        ? 'rgba(56, 189, 248, 0.09)'
+        ? 'rgba(56, 189, 248, 0.14)'
         : layer === 1
-          ? 'rgba(37, 99, 235, 0.13)'
-          : 'rgba(14, 116, 144, 0.16)';
+          ? 'rgba(37, 99, 235, 0.18)'
+          : 'rgba(14, 116, 144, 0.22)';
       ctx.fill();
 
-      // Glänzender Wellenkamm
       ctx.beginPath();
       crestPts.forEach(([x, y], idx) => idx === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
-      ctx.strokeStyle = layer === 0 ? 'rgba(186, 230, 253, 0.28)' : 'rgba(125, 211, 252, 0.18)';
-      ctx.lineWidth = layer === 0 ? 1.4 : 1;
+      ctx.strokeStyle = layer === 0 ? 'rgba(224, 242, 254, 0.45)' : 'rgba(125, 211, 252, 0.26)';
+      ctx.lineWidth = layer === 0 ? 1.8 : 1.1;
       ctx.stroke();
     }
   }
 
-  // 4) SCHWARZ (SUMPF): Tiefes giftiges Moor-Leuchten am Boden
+  // 4) SCHWARZ (SUMPF): Brodelndes giftig-violettes Moor am Boden
   if (has('B')) {
-    const bogPulse = 0.18 + 0.06 * Math.sin(world.t * 1.7);
-    const bog = ctx.createLinearGradient(0, h, 0, h * 0.52);
-    bog.addColorStop(0, `rgba(107, 33, 168, ${bogPulse})`);
-    bog.addColorStop(0.45, `rgba(13, 148, 136, ${bogPulse * 0.42})`);
+    const bogPulse = 0.30 + 0.10 * Math.sin(world.t * 1.9);
+    const bog = ctx.createLinearGradient(0, h, 0, h * 0.46);
+    bog.addColorStop(0, `rgba(126, 34, 206, ${bogPulse})`);
+    bog.addColorStop(0.38, `rgba(13, 148, 136, ${bogPulse * 0.55})`);
     bog.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = bog;
-    ctx.fillRect(0, h * 0.5, w, h * 0.5);
+    ctx.fillRect(0, h * 0.44, w, h * 0.56);
   }
 
-  // 5) ROT (GEBIRGE): Lebendiges Magma-Glühen + pulsierende Lava-Risse am Boden
+  // 5) ROT (GEBIRGE): Loderndes Feuer, Magma-Glut & glühende Lava-Risse!
   if (has('R')) {
-    const pulse = 0.26 + 0.09 * Math.sin(world.t * 2.5);
-    const lava = ctx.createLinearGradient(0, h, 0, h * 0.42);
-    lava.addColorStop(0, `rgba(249, 115, 22, ${pulse})`);
-    lava.addColorStop(0.28, `rgba(220, 38, 38, ${pulse * 0.65})`);
-    lava.addColorStop(0.65, `rgba(127, 29, 29, ${pulse * 0.28})`);
+    const pulse = 0.36 + 0.12 * Math.sin(world.t * 2.8);
+    const lava = ctx.createLinearGradient(0, h, 0, h * 0.38);
+    lava.addColorStop(0, `rgba(251, 146, 60, ${pulse})`);
+    lava.addColorStop(0.26, `rgba(220, 38, 38, ${pulse * 0.72})`);
+    lava.addColorStop(0.65, `rgba(127, 29, 29, ${pulse * 0.32})`);
     lava.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = lava;
-    ctx.fillRect(0, h * 0.40, w, h * 0.60);
+    ctx.fillRect(0, h * 0.36, w, h * 0.64);
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    // Lodernde Flammenzungen am unteren Rand (Sprite-basiert!)
+    if (sprites.flame) {
+      for (const fl of world.flames) {
+        fl.phase += fl.speed * dt;
+        const flickH = fl.height * (0.78 + 0.35 * Math.sin(fl.phase) + 0.15 * Math.cos(fl.phase * 2.3));
+        const swayX = Math.sin(fl.phase * 0.9) * 10;
+        ctx.globalAlpha = 0.42 + 0.25 * Math.sin(fl.phase * 1.4);
+        ctx.drawImage(sprites.flame, fl.x - fl.width * 0.5 + swayX, h - flickH + 18, fl.width, flickH);
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // Glühende Lava-Risse
     for (const crack of world.cracks) {
-      const glow = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(world.t * 2.8 + crack.phase));
+      const glow = 0.48 + 0.48 * (0.5 + 0.5 * Math.sin(world.t * 3.1 + crack.phase));
       ctx.beginPath();
       crack.pts.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
-      ctx.strokeStyle = `rgba(251, 146, 60, ${glow * 0.55})`;
-      ctx.lineWidth = crack.width * 3.2;
+      ctx.strokeStyle = `rgba(249, 115, 22, ${glow * 0.65})`;
+      ctx.lineWidth = crack.width * 3.8;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.stroke();
-
-      ctx.strokeStyle = `rgba(254, 240, 138, ${glow * 0.85})`;
-      ctx.lineWidth = crack.width;
+      ctx.strokeStyle = `rgba(254, 249, 195, ${glow * 0.95})`;
+      ctx.lineWidth = crack.width * 1.15;
       ctx.stroke();
     }
     ctx.restore();
   }
 
-  // 6) VOLUMETRISCHER RAUCH & NEBELSCHWADEN (Sumpf & Gebirge)
+  // 6) VOLUMETRISCHE ROTIERENDE RAUCH- & NEBELWOLKEN (ECHTE SPRITE-TEXTUREN!)
   for (const s of world.smoke) {
-    s.phase += 0.011 * dt;
-    s.x += (s.vx + Math.sin(s.phase) * 0.22) * dt;
+    s.phase += 0.014 * dt;
+    s.rot += s.rotSpeed * dt;
+    s.x += (s.vx + Math.sin(s.phase) * 0.35) * dt;
     s.y += s.vy * dt;
-    if (s.y + s.ry < -30) {
-      s.y = h + s.ry * 0.85;
+    if (s.y + s.size * 0.5 < -20) {
+      s.y = h + s.size * 0.45;
       s.x = Math.random() * w;
     }
+    const sprite = sprites[s.spriteKey];
+    if (!sprite) continue;
+
+    // Rauch dehnt sich beim Aufsteigen aus und verblasst weich oben
+    const heightRatio = Math.max(0, Math.min(1, s.y / h));
+    const scaleGrow = 1.25 - heightRatio * 0.35;
+    const edgeFade = Math.min(1, heightRatio * 2.2) * Math.min(1, (1.15 - heightRatio) * 3.0);
+
     ctx.save();
+    if (s.additive) ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = s.alpha * Math.max(0.08, edgeFade);
     ctx.translate(s.x, s.y);
-    ctx.scale(1, s.ry / s.rx);
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, s.rx);
-    g.addColorStop(0, s.color);
-    g.addColorStop(0.55, s.color.replace(/[\d.]+\)$/, '0.07)'));
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, s.rx, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.rotate(s.rot);
+    const drawSize = s.size * scaleGrow;
+    ctx.drawImage(sprite, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
     ctx.restore();
   }
 
-  // 7) SCHWARZ (SUMPF): Realistische glänzende Sumpfblasen + Doppel-Ringe + Spritzer + Irrlichter
+  // 7) SCHWARZ (SUMPF): Große 3D-Sumpfblasen + Gas-Puffs beim Platzen + Seelen-Irrlichter
   if (has('B')) {
     for (const b of world.bubbles) {
       b.phase += b.wobbleSpeed * dt;
       b.y += b.vy * dt;
-      b.x += Math.sin(b.phase) * 0.36 * dt;
+      b.x += Math.sin(b.phase) * 0.48 * dt;
 
       if (b.y <= b.popY) {
-        // Doppelter Aufplatz-Ring + kleine Spritzer
-        world.pops.push({ x: b.x, y: b.y, r: b.r * 0.85, alpha: 0.85, color: b.hue, speed: 0.55 });
-        world.pops.push({ x: b.x, y: b.y, r: b.r * 0.4, alpha: 0.55, color: '#ffffff', speed: 0.32 });
-        const dropCount = 4 + Math.floor(Math.random() * 3);
+        world.pops.push({ x: b.x, y: b.y, r: b.r * 0.9, alpha: 0.95, color: b.hue, speed: 0.65 });
+        world.pops.push({ x: b.x, y: b.y, r: b.r * 0.45, alpha: 0.72, color: '#ffffff', speed: 0.38 });
+        // Kleiner giftiger Gas-Puff beim Platzen!
+        world.gasPuffs.push({
+          x: b.x, y: b.y, size: b.r * 3.2, life: 0.9,
+          spriteKey: b.hue === '#2dd4bf' ? 'swampTeal' : 'swampPurple'
+        });
+        const dropCount = 5 + Math.floor(Math.random() * 4);
         for (let d = 0; d < dropCount; d++) {
           const a = (Math.PI * 2 * d) / dropCount + Math.random() * 0.4;
-          const sp = 0.7 + Math.random() * 1.4;
+          const sp = 0.9 + Math.random() * 1.8;
           world.splashes.push({
-            x: b.x, y: b.y,
-            vx: Math.cos(a) * sp,
-            vy: Math.sin(a) * sp - 0.6,
-            r: 0.9 + Math.random() * 1.3,
-            life: 1,
-            color: b.hue
+            x: b.x, y: b.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.85,
+            r: 1.1 + Math.random() * 1.6, life: 1, color: b.hue
           });
         }
-        b.y = h + 14 + Math.random() * 30;
+        b.y = h + 16 + Math.random() * 36;
         b.x = Math.random() * w;
-        b.popY = h * (0.16 + Math.random() * 0.48);
+        b.popY = h * (0.14 + Math.random() * 0.52);
         continue;
       }
 
-      const squish = 1 + Math.sin(b.phase * 2.1) * 0.09;
+      const squish = 1 + Math.sin(b.phase * 2.2) * 0.11;
       ctx.save();
       ctx.translate(b.x, b.y);
       ctx.scale(squish, 1 / squish);
 
-      // Durchscheinender Blasen-Körper mit Rand-Schimmer
-      const bg = ctx.createRadialGradient(-b.r * 0.25, -b.r * 0.25, b.r * 0.1, 0, 0, b.r);
-      bg.addColorStop(0, 'rgba(255, 255, 255, 0.12)');
-      bg.addColorStop(0.55, 'rgba(15, 10, 26, 0.30)');
-      bg.addColorStop(0.86, b.hue === '#2dd4bf' ? 'rgba(45, 212, 191, 0.46)' : 'rgba(192, 132, 252, 0.48)');
-      bg.addColorStop(1, 'rgba(255, 255, 255, 0.18)');
+      const bg = ctx.createRadialGradient(-b.r * 0.25, -b.r * 0.25, b.r * 0.08, 0, 0, b.r);
+      bg.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+      bg.addColorStop(0.50, 'rgba(18, 10, 32, 0.36)');
+      bg.addColorStop(0.84, b.hue === '#2dd4bf' ? 'rgba(45, 212, 191, 0.68)' : 'rgba(192, 132, 252, 0.70)');
+      bg.addColorStop(1, 'rgba(255, 255, 255, 0.30)');
       ctx.fillStyle = bg;
       ctx.beginPath();
       ctx.arc(0, 0, b.r, 0, Math.PI * 2);
       ctx.fill();
 
-      // Gebogener Glanz-Reflex (Halbmond oben links)
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-      ctx.lineWidth = Math.max(0.9, b.r * 0.16);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+      ctx.lineWidth = Math.max(1.1, b.r * 0.17);
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.arc(0, 0, b.r * 0.68, Math.PI * 1.12, Math.PI * 1.48);
       ctx.stroke();
 
-      // Kleiner Gegenlicht-Reflex unten rechts
       ctx.fillStyle = b.hue;
-      ctx.globalAlpha = 0.45;
+      ctx.globalAlpha = 0.62;
       ctx.beginPath();
-      ctx.arc(b.r * 0.36, b.r * 0.36, Math.max(0.7, b.r * 0.16), 0, Math.PI * 2);
+      ctx.arc(b.r * 0.36, b.r * 0.36, Math.max(0.8, b.r * 0.18), 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+    }
+
+    for (let i = world.gasPuffs.length - 1; i >= 0; i--) {
+      const gp = world.gasPuffs[i];
+      gp.y -= 0.45 * dt;
+      gp.size += 1.4 * dt;
+      gp.life -= 0.032 * dt;
+      if (gp.life <= 0) { world.gasPuffs.splice(i, 1); continue; }
+      const sp = sprites[gp.spriteKey];
+      if (!sp) continue;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = gp.life * 0.65;
+      ctx.drawImage(sp, gp.x - gp.size * 0.5, gp.y - gp.size * 0.5, gp.size, gp.size);
       ctx.restore();
     }
 
@@ -802,7 +1018,7 @@ function drawManaWorld(ctx, world, dt, includeBurst = false) {
       ctx.save();
       ctx.globalAlpha = pop.alpha;
       ctx.strokeStyle = pop.color;
-      ctx.lineWidth = 1.1;
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
       ctx.arc(pop.x, pop.y, pop.r, 0, Math.PI * 2);
       ctx.stroke();
@@ -814,9 +1030,9 @@ function drawManaWorld(ctx, world, dt, includeBurst = false) {
       sp.x += sp.vx * dt;
       sp.y += sp.vy * dt;
       sp.vy += 0.09 * dt;
-      sp.life -= 0.045 * dt;
+      sp.life -= 0.042 * dt;
       if (sp.life <= 0) { world.splashes.splice(i, 1); continue; }
-      ctx.globalAlpha = sp.life * 0.8;
+      ctx.globalAlpha = sp.life * 0.9;
       ctx.fillStyle = sp.color;
       ctx.beginPath();
       ctx.arc(sp.x, sp.y, sp.r * sp.life, 0, Math.PI * 2);
@@ -826,214 +1042,240 @@ function drawManaWorld(ctx, world, dt, includeBurst = false) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const wp of world.wisps) {
-      wp.phase += 0.03 * dt;
+      wp.phase += 0.038 * dt;
       wp.y += wp.vy * dt;
-      wp.x += Math.sin(wp.phase) * 0.5 * dt;
-      if (wp.y < -12) { wp.y = h + 12; wp.x = Math.random() * w; }
-      const g = ctx.createRadialGradient(wp.x, wp.y, 0, wp.x, wp.y, wp.size * 5);
-      g.addColorStop(0, wp.color);
-      g.addColorStop(0.35, wp.color === '#34d399' ? 'rgba(52, 211, 153, 0.32)' : 'rgba(192, 132, 252, 0.32)');
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.globalAlpha = 0.45 + 0.45 * Math.sin(wp.phase * 1.5);
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(wp.x, wp.y, wp.size * 5, 0, Math.PI * 2);
-      ctx.fill();
+      wp.x += Math.sin(wp.phase) * 0.85 * dt;
+      if (wp.y < -16) { wp.y = h + 16; wp.x = Math.random() * w; wp.trail = []; }
+      wp.trail.push([wp.x, wp.y]);
+      if (wp.trail.length > 7) wp.trail.shift();
+
+      const sp = sprites[wp.spriteKey];
+      if (sp) {
+        const rad = wp.size * 7.5;
+        ctx.globalAlpha = 0.52 + 0.42 * Math.sin(wp.phase * 1.5);
+        ctx.drawImage(sp, wp.x - rad * 0.5, wp.y - rad * 0.5, rad, rad);
+      }
+      if (wp.trail.length > 2) {
+        ctx.beginPath();
+        wp.trail.forEach(([tx, ty], idx) => idx === 0 ? ctx.moveTo(tx, ty) : ctx.lineTo(tx, ty));
+        ctx.strokeStyle = wp.spriteKey === 'glowTeal' ? 'rgba(45, 212, 191, 0.35)' : 'rgba(192, 132, 252, 0.38)';
+        ctx.lineWidth = wp.size * 0.6;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
 
-  // 8) ROT (GEBIRGE): Realistische Kometen-Feuerfunken (additiv) & glimmende Asche
+  // 8) ROT (GEBIRGE): Wilder Funkensturm mit Kometen-Schweifen + Bloom-Sprite + Asche
   if (has('R')) {
+    const windGust = Math.sin(world.t * 1.3) * 0.75;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const e of world.embers) {
       e.phase += e.curl * dt;
-      const swayX = Math.sin(e.phase) * 1.25 + Math.cos(e.phase * 0.5) * 0.5;
+      const swayX = Math.sin(e.phase) * 1.5 + windGust;
       const vxStep = (e.vx + swayX) * dt;
       const vyStep = e.vy * dt;
       e.x += vxStep;
       e.y += vyStep;
-      if (e.y < -14) { e.y = h + 8; e.x = Math.random() * w; }
-      if (e.x < -14) e.x = w + 8;
-      if (e.x > w + 14) e.x = -8;
+      if (e.y < -18) { e.y = h + 10; e.x = Math.random() * w; }
+      if (e.x < -18) e.x = w + 10;
+      if (e.x > w + 18) e.x = -10;
 
-      const flicker = 0.48 + 0.52 * Math.sin(e.phase * 2.8);
-      const tailX = e.x - vxStep * 4.2;
-      const tailY = e.y - vyStep * 4.2;
+      const flicker = 0.55 + 0.45 * Math.sin(e.phase * 3.1);
+      const tailX = e.x - vxStep * 5.2;
+      const tailY = e.y - vyStep * 5.2;
 
-      // Glühender Funkenschweif
       const grad = ctx.createLinearGradient(e.x, e.y, tailX, tailY);
-      grad.addColorStop(0, e.hot ? `rgba(254, 249, 195, ${flicker})` : `rgba(251, 146, 60, ${flicker})`);
-      grad.addColorStop(0.45, `rgba(239, 68, 68, ${flicker * 0.65})`);
+      grad.addColorStop(0, e.hot ? `rgba(255, 255, 235, ${flicker})` : `rgba(253, 186, 116, ${flicker})`);
+      grad.addColorStop(0.4, `rgba(249, 115, 22, ${flicker * 0.78})`);
       grad.addColorStop(1, 'rgba(185, 28, 28, 0)');
       ctx.strokeStyle = grad;
-      ctx.lineWidth = e.size * 1.15;
+      ctx.lineWidth = e.size * 1.25;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(e.x, e.y);
       ctx.lineTo(tailX, tailY);
       ctx.stroke();
 
-      // Heißer Funken-Kern
-      ctx.fillStyle = e.hot ? '#ffffff' : '#fde047';
-      ctx.globalAlpha = flicker;
-      ctx.beginPath();
-      ctx.arc(e.x, e.y, e.size * 0.62, 0, Math.PI * 2);
-      ctx.fill();
+      if (sprites.glowFire) {
+        const gs = e.size * (e.hot ? 7.5 : 5.5);
+        ctx.globalAlpha = flicker * 0.85;
+        ctx.drawImage(sprites.glowFire, e.x - gs * 0.5, e.y - gs * 0.5, gs, gs);
+      }
     }
     ctx.restore();
 
     for (const a of world.ashes) {
       a.phase += 0.025 * dt;
-      a.rot += 0.03 * dt;
-      a.x += (a.vx + Math.sin(a.phase) * 0.45) * dt;
+      a.rot += 0.035 * dt;
+      a.x += (a.vx + Math.sin(a.phase) * 0.55 + windGust * 0.4) * dt;
       a.y += a.vy * dt;
       if (a.y < -8) { a.y = h + 8; a.x = Math.random() * w; }
       ctx.save();
       ctx.translate(a.x, a.y);
       ctx.rotate(a.rot);
-      ctx.globalAlpha = 0.38;
-      ctx.fillStyle = '#451a03';
+      ctx.globalAlpha = 0.48;
+      ctx.fillStyle = '#290f04';
       ctx.fillRect(-a.size * 0.5, -a.size * 0.25, a.size, a.size * 0.5);
       ctx.restore();
     }
   }
 
-  // 9) WEISS (EBENE): Weiches Gold-Bokeh & funkelnde 4-Zack-Lichtsterne
+  // 9) WEISS (EBENE): Funkelnde 4-Zack-Lens-Flares, Gold-Bokeh & Engelsfedern
   if (has('W')) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const g of world.goldDust) {
-      g.phase += 0.028 * dt;
+      g.phase += 0.032 * dt;
       g.y += g.vy * dt;
-      g.x += Math.sin(g.phase) * 0.28 * dt;
-      if (g.y < -12) { g.y = h + 10; g.x = Math.random() * w; }
-      const twinkle = 0.30 + 0.70 * Math.abs(Math.sin(g.phase));
+      g.x += Math.sin(g.phase) * 0.34 * dt;
+      if (g.y < -16) { g.y = h + 14; g.x = Math.random() * w; }
+      const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(g.phase));
 
-      if (g.bokeh) {
-        const bg = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, g.size);
-        bg.addColorStop(0, `rgba(254, 243, 199, ${twinkle * 0.30})`);
-        bg.addColorStop(0.7, `rgba(212, 168, 83, ${twinkle * 0.14})`);
-        bg.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = bg;
-        ctx.beginPath();
-        ctx.arc(g.x, g.y, g.size, 0, Math.PI * 2);
-        ctx.fill();
+      if (g.bokeh && sprites.glowGold) {
+        const gs = g.size * 3.8;
+        ctx.globalAlpha = twinkle * 0.48;
+        ctx.drawImage(sprites.glowGold, g.x - gs * 0.5, g.y - gs * 0.5, gs, gs);
       } else if (g.star) {
-        const arm = g.size * 3.1 * twinkle;
-        ctx.strokeStyle = `rgba(255, 251, 235, ${twinkle * 0.85})`;
-        ctx.lineWidth = 0.9;
+        const arm = g.size * 4.4 * twinkle;
+        ctx.strokeStyle = `rgba(255, 251, 235, ${twinkle * 0.92})`;
+        ctx.lineWidth = 1.05;
         ctx.beginPath();
         ctx.moveTo(g.x - arm, g.y); ctx.lineTo(g.x + arm, g.y);
         ctx.moveTo(g.x, g.y - arm); ctx.lineTo(g.x, g.y + arm);
         ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        ctx.globalAlpha = twinkle;
-        ctx.beginPath();
-        ctx.arc(g.x, g.y, g.size * 0.55, 0, Math.PI * 2);
-        ctx.fill();
+        if (sprites.glowGold) {
+          const gs = g.size * 5.2;
+          ctx.globalAlpha = twinkle * 0.85;
+          ctx.drawImage(sprites.glowGold, g.x - gs * 0.5, g.y - gs * 0.5, gs, gs);
+        }
       } else {
-        ctx.globalAlpha = twinkle * 0.85;
+        ctx.globalAlpha = twinkle * 0.9;
         ctx.fillStyle = g.color;
         ctx.beginPath();
         ctx.arc(g.x, g.y, g.size, 0, Math.PI * 2);
         ctx.fill();
       }
     }
+
+    // Schwebende leuchtende Engelsfedern
+    for (const ft of world.feathers) {
+      ft.phase += 0.024 * dt;
+      ft.y += ft.vy * dt;
+      ft.x += Math.sin(ft.phase) * 0.85 * dt;
+      if (ft.y > h + 18) { ft.y = -16; ft.x = Math.random() * w; }
+      ctx.save();
+      ctx.translate(ft.x, ft.y);
+      ctx.rotate(Math.sin(ft.phase) * 0.55 + ft.rot * 0.1);
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath();
+      ctx.moveTo(-ft.size, 0);
+      ctx.quadraticCurveTo(0, -ft.size * 0.38, ft.size, 0);
+      ctx.quadraticCurveTo(0, ft.size * 0.25, -ft.size, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.restore();
   }
 
-  // 10) BLAU (INSEL): Glänzende Luft-/Mana-Blasen & leuchtende Äther-Orbs
+  // 10) BLAU (INSEL): Glänzende Luftblasen & leuchtende Äther-Orbs
   if (has('U')) {
     for (const o of world.orbs) {
-      o.phase += 0.03 * dt;
-      o.x += (o.vx + Math.sin(o.phase) * 0.25) * dt;
+      o.phase += 0.032 * dt;
+      o.x += (o.vx + Math.sin(o.phase) * 0.3) * dt;
       o.y += o.vy * dt;
-      if (o.y < -10) { o.y = h + 10; o.x = Math.random() * w; }
-      if (o.x > w + 10) o.x = -10;
-      if (o.x < -10) o.x = w + 10;
+      if (o.y < -12) { o.y = h + 12; o.x = Math.random() * w; }
+      if (o.x > w + 12) o.x = -12;
+      if (o.x < -12) o.x = w + 12;
 
       if (o.isBubble) {
         ctx.save();
-        ctx.globalAlpha = 0.55;
-        ctx.strokeStyle = '#bae6fd';
-        ctx.lineWidth = 0.9;
+        ctx.globalAlpha = 0.68;
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 1.05;
         ctx.beginPath();
         ctx.arc(o.x, o.y, o.size, 0, Math.PI * 2);
         ctx.stroke();
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(o.x - o.size * 0.3, o.y - o.size * 0.3, Math.max(0.6, o.size * 0.25), 0, Math.PI * 2);
+        ctx.arc(o.x - o.size * 0.3, o.y - o.size * 0.3, Math.max(0.7, o.size * 0.28), 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
-      } else {
+      } else if (sprites.glowCyan) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        const glow = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(o.phase * 1.5));
-        const g = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, o.size * 3.5);
-        g.addColorStop(0, `rgba(224, 242, 254, ${glow})`);
-        g.addColorStop(0.4, `rgba(56, 189, 248, ${glow * 0.45})`);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(o.x, o.y, o.size * 3.5, 0, Math.PI * 2);
-        ctx.fill();
+        const glow = 0.45 + 0.50 * (0.5 + 0.5 * Math.sin(o.phase * 1.5));
+        const gs = o.size * 6.5;
+        ctx.globalAlpha = glow;
+        ctx.drawImage(sprites.glowCyan, o.x - gs * 0.5, o.y - gs * 0.5, gs, gs);
         ctx.restore();
       }
     }
   }
 
-  // 11) GRÜN (WALD): Organisch wandernde Glühwürmchen & 3D-taumelnde Blätter
+  // 11) GRÜN (WALD): Glühwürmchen-Schwarm mit Leuchtspur & 3D-taumelnde Blätter
   if (has('G')) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const f of world.fireflies) {
       f.phase += f.pulseSpeed * dt;
-      f.angle += Math.sin(f.phase * 0.9) * 0.055 * dt;
+      f.angle += Math.sin(f.phase * 0.9) * 0.065 * dt;
       f.x += Math.cos(f.angle) * f.speed * dt;
-      f.y += (Math.sin(f.angle) * f.speed - 0.08) * dt;
-      if (f.y < -10) f.y = h + 10;
-      if (f.y > h + 10) f.y = -10;
-      if (f.x < -10) f.x = w + 10;
-      if (f.x > w + 10) f.x = -10;
+      f.y += (Math.sin(f.angle) * f.speed - 0.1) * dt;
+      if (f.y < -12) { f.y = h + 12; f.trail = []; }
+      if (f.y > h + 12) { f.y = -12; f.trail = []; }
+      if (f.x < -12) { f.x = w + 12; f.trail = []; }
+      if (f.x > w + 12) { f.x = -12; f.trail = []; }
+      f.trail.push([f.x, f.y]);
+      if (f.trail.length > 6) f.trail.shift();
 
-      const glow = 0.18 + 0.82 * Math.pow(0.5 + 0.5 * Math.sin(f.phase * 1.8), 1.6);
-      const rad = f.size * (3.2 + glow * 2.4);
-      const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, rad);
-      g.addColorStop(0, `rgba(255, 255, 240, ${glow})`);
-      g.addColorStop(0.32, f.color === '#d9f99d' ? `rgba(217, 249, 157, ${glow * 0.65})` : `rgba(74, 222, 128, ${glow * 0.55})`);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(f.x, f.y, rad, 0, Math.PI * 2);
-      ctx.fill();
+      const glow = 0.22 + 0.78 * Math.pow(0.5 + 0.5 * Math.sin(f.phase * 1.9), 1.5);
+      if (f.trail.length > 2) {
+        ctx.beginPath();
+        f.trail.forEach(([tx, ty], idx) => idx === 0 ? ctx.moveTo(tx, ty) : ctx.lineTo(tx, ty));
+        ctx.strokeStyle = `rgba(190, 242, 100, ${glow * 0.35})`;
+        ctx.lineWidth = 1.4;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+      if (sprites.glowGreen) {
+        const gs = f.size * (6.5 + glow * 4.5);
+        ctx.globalAlpha = glow;
+        ctx.drawImage(sprites.glowGreen, f.x - gs * 0.5, f.y - gs * 0.5, gs, gs);
+      }
     }
     ctx.restore();
 
+    const breeze = Math.sin(world.t * 0.9) * 0.65;
     for (const lf of world.leaves) {
-      lf.phase += 0.024 * dt;
+      lf.phase += 0.026 * dt;
       lf.rot += lf.rotSpeed * dt;
       lf.tumble += lf.tumbleSpeed * dt;
       lf.y += lf.vy * dt;
-      lf.x += Math.sin(lf.phase) * 0.72 * dt;
-      if (lf.y > h + 16) { lf.y = -14; lf.x = Math.random() * w; }
+      lf.x += (Math.sin(lf.phase) * 0.9 + breeze) * dt;
+      if (lf.y > h + 18) { lf.y = -16; lf.x = Math.random() * w; }
+      if (lf.x > w + 18) lf.x = -16;
+      if (lf.x < -18) lf.x = w + 16;
 
-      const scaleY = 0.28 + 0.72 * Math.abs(Math.cos(lf.tumble));
+      const scaleY = 0.25 + 0.75 * Math.abs(Math.cos(lf.tumble));
       ctx.save();
       ctx.translate(lf.x, lf.y);
       ctx.rotate(lf.rot);
       ctx.scale(1, scaleY);
-      ctx.globalAlpha = 0.62;
+      ctx.globalAlpha = 0.78;
       ctx.fillStyle = lf.color;
       ctx.beginPath();
       ctx.moveTo(-lf.size, 0);
-      ctx.quadraticCurveTo(0, -lf.size * 0.7, lf.size, 0);
-      ctx.quadraticCurveTo(0, lf.size * 0.7, -lf.size, 0);
+      ctx.quadraticCurveTo(0, -lf.size * 0.72, lf.size, 0);
+      ctx.quadraticCurveTo(0, lf.size * 0.72, -lf.size, 0);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(220, 252, 231, 0.55)';
-      ctx.lineWidth = 0.7;
+      ctx.strokeStyle = 'rgba(236, 253, 245, 0.65)';
+      ctx.lineWidth = 0.8;
       ctx.beginPath();
       ctx.moveTo(-lf.size * 0.85, 0);
       ctx.lineTo(lf.size * 0.85, 0);
@@ -1042,16 +1284,16 @@ function drawManaWorld(ctx, world, dt, includeBurst = false) {
     }
   }
 
-  // 12) FARBLOS (ÖDNIS): Kristalline Splitter
+  // 12) FARBLOS (ÖDNIS): Kristallsplitter
   for (const d of world.dust) {
-    d.phase += 0.024 * dt;
+    d.phase += 0.026 * dt;
     d.rot += d.rotSpeed * dt;
     d.y += d.vy * dt;
     if (d.y < -10) { d.y = h + 10; d.x = Math.random() * w; }
     ctx.save();
     ctx.translate(d.x, d.y);
     ctx.rotate(d.rot);
-    ctx.globalAlpha = 0.28 + 0.45 * Math.abs(Math.sin(d.phase));
+    ctx.globalAlpha = 0.38 + 0.50 * Math.abs(Math.sin(d.phase));
     ctx.fillStyle = '#e2e8f0';
     ctx.beginPath();
     ctx.moveTo(0, -d.size);
@@ -1071,17 +1313,17 @@ function drawManaWorld(ctx, world, dt, includeBurst = false) {
       const imp = world.impulses[i];
       imp.x += imp.vx * dt;
       imp.y += imp.vy * dt;
-      imp.vx *= 0.96;
-      imp.vy *= 0.96;
+      imp.vx *= 0.95;
+      imp.vy *= 0.95;
       imp.life -= imp.decay * dt;
       if (imp.life <= 0) { world.impulses.splice(i, 1); continue; }
-      const g = ctx.createRadialGradient(imp.x, imp.y, 0, imp.x, imp.y, imp.size * 3);
+      const g = ctx.createRadialGradient(imp.x, imp.y, 0, imp.x, imp.y, imp.size * 3.5);
       g.addColorStop(0, imp.color);
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.globalAlpha = Math.max(0, imp.life);
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(imp.x, imp.y, imp.size * 3, 0, Math.PI * 2);
+      ctx.arc(imp.x, imp.y, imp.size * 3.5, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -1192,9 +1434,9 @@ function syncAndDrawCanvas(canvas, key, colors, dt, includeBurst = false) {
     ctx.clearRect(0, 0, w, h);
     if (diceBurstParticles.length > 0) {
       const emptyWorld = {
-        ...world, colors: [], smoke: [], bubbles: [], pops: [], splashes: [], wisps: [],
-        cracks: [], embers: [], ashes: [], rays: [], goldDust: [], caustics: [], orbs: [], runes: [],
-        canopyRays: [], fireflies: [], leaves: [], dust: [], impulses: []
+        ...world, colors: [], smoke: [], bubbles: [], pops: [], splashes: [], gasPuffs: [], wisps: [],
+        flames: [], cracks: [], embers: [], ashes: [], rays: [], goldDust: [], feathers: [],
+        caustics: [], bolts: [], orbs: [], runes: [], canopyRays: [], fireflies: [], leaves: [], dust: [], impulses: []
       };
       drawManaWorld(ctx, emptyWorld, dt, true);
     }
@@ -1279,7 +1521,7 @@ function syncPlayer1WithActiveDeck() {
   if (cmd && !tabletopState.player1SyncedFromDeck) {
     tabletopState.players[0].commanderId = cmd.id;
     tabletopState.players[0].commanderName = cmd.name;
-    tabletopState.players[0].commanderImage = cmd.image || '';
+    tabletopState.players[0].commanderImage = toScryfallArtCrop(cmd.image || '');
     tabletopState.players[0].colors = Array.isArray(cmd.color_identity) ? [...cmd.color_identity] : [];
     tabletopState.players[0].name = cmd.name.split(',')[0];
     tabletopState.player1SyncedFromDeck = true;
@@ -1461,12 +1703,20 @@ function resetTabletopGame() {
 }
 
 // ==========================================
-// SPIELER-SETUP-SHEET (FARBEN & OPTIONALER COMMANDER PRO SPIELER)
+// SPIELER-SETUP-SHEET (FARBEN & OPTIONALER COMMANDER PRO SPIELER + SCRYFALL-SUCHE)
 // ==========================================
+let tabletopCmdSearchQuery = '';
+let tabletopCmdRemoteResults = [];
+let tabletopCmdSearching = false;
+let tabletopCmdSearchTimer = null;
+
 function openTabletopPlayerModal(idx) {
   const modal = document.getElementById('tabletop-player-modal');
   if (!modal || !tabletopState.players[idx]) return;
   tabletopState.editingPlayerIdx = idx;
+  tabletopCmdSearchQuery = '';
+  tabletopCmdRemoteResults = [];
+  tabletopCmdSearching = false;
   renderTabletopPlayerModal();
   modal.classList.remove('hidden');
   modal.classList.add('flex');
@@ -1474,6 +1724,7 @@ function openTabletopPlayerModal(idx) {
 
 function closeTabletopPlayerModal() {
   tabletopState.editingPlayerIdx = null;
+  clearTimeout(tabletopCmdSearchTimer);
   const modal = document.getElementById('tabletop-player-modal');
   if (!modal) return;
   modal.classList.add('hidden');
@@ -1504,12 +1755,12 @@ function setTabletopPlayerName(val) {
   renderTabletop();
 }
 
-function selectTabletopPlayerCommander(cardId) {
+function applyCommanderToEditingPlayer(cmd) {
   const idx = tabletopState.editingPlayerIdx;
   const p = tabletopState.players[idx];
   if (!p) return;
 
-  if (!cardId) {
+  if (!cmd) {
     p.commanderId = null;
     p.commanderName = '';
     p.commanderImage = '';
@@ -1518,17 +1769,142 @@ function selectTabletopPlayerCommander(cardId) {
     return;
   }
 
-  const card = typeof getCardById === 'function' ? getCardById(cardId) : null;
-  if (!card) return;
-  p.commanderId = card.id;
-  p.commanderName = card.name;
-  p.commanderImage = card.image || '';
-  p.name = card.name.split(',')[0];
-  p.colors = Array.isArray(card.color_identity) ? [...card.color_identity] : [];
+  p.commanderId = cmd.id;
+  p.commanderName = cmd.name;
+  p.commanderImage = toScryfallArtCrop(cmd.art_crop || cmd.image || '');
+  p.name = cmd.name.split(',')[0];
+  p.colors = Array.isArray(cmd.color_identity) ? [...cmd.color_identity] : [];
   canvasWorlds.delete(`player-${idx}`);
   if (idx === 0) canvasWorlds.delete('bg-dice');
   renderTabletopPlayerModal();
   renderTabletop();
+}
+
+function selectTabletopPlayerCommander(cardId) {
+  if (!cardId) {
+    applyCommanderToEditingPlayer(null);
+    return;
+  }
+  const card = typeof getCardById === 'function' ? getCardById(cardId) : null;
+  if (card) applyCommanderToEditingPlayer(card);
+}
+
+function selectTabletopRemoteCommander(remoteIdx) {
+  const cmd = tabletopCmdRemoteResults[remoteIdx];
+  if (cmd) applyCommanderToEditingPlayer(cmd);
+}
+
+function handleTabletopCommanderSearch(val) {
+  tabletopCmdSearchQuery = String(val || '');
+  clearTimeout(tabletopCmdSearchTimer);
+  const q = tabletopCmdSearchQuery.trim();
+  if (q.length < 2) {
+    tabletopCmdRemoteResults = [];
+    tabletopCmdSearching = false;
+    renderTabletopCommanderListOnly();
+    return;
+  }
+  tabletopCmdSearching = true;
+  renderTabletopCommanderListOnly();
+  tabletopCmdSearchTimer = setTimeout(() => searchScryfallCommanders(q), 280);
+}
+
+async function searchScryfallCommanders(query) {
+  const q = String(query || '').trim();
+  if (!q) return;
+  tabletopCmdSearching = true;
+  renderTabletopCommanderListOnly();
+  try {
+    const url = `https://api.scryfall.com/cards/search?q=${encodeURIComponent(`is:commander ${q}`)}&order=edhrec`;
+    const resp = await fetch(url);
+    if (!resp.ok) {
+      tabletopCmdRemoteResults = [];
+    } else {
+      const data = await resp.json();
+      tabletopCmdRemoteResults = (data.data || []).slice(0, 14).map(sc => ({
+        id: sc.id,
+        name: sc.name,
+        color_identity: sc.color_identity || [],
+        art_crop: sc.image_uris?.art_crop || sc.card_faces?.[0]?.image_uris?.art_crop || sc.image_uris?.normal || ''
+      }));
+    }
+  } catch (_) {
+    tabletopCmdRemoteResults = [];
+  } finally {
+    tabletopCmdSearching = false;
+    if (tabletopState.editingPlayerIdx !== null) renderTabletopCommanderListOnly();
+  }
+}
+
+function quickSearchTabletopCommander(name) {
+  tabletopCmdSearchQuery = name;
+  const inputEl = document.getElementById('tt-cmd-search-input');
+  if (inputEl) inputEl.value = name;
+  searchScryfallCommanders(name);
+}
+
+function renderTabletopCommanderListOnly() {
+  const listWrap = document.getElementById('tt-cmd-results-list');
+  const idx = tabletopState.editingPlayerIdx;
+  const p = tabletopState.players[idx];
+  if (!listWrap || !p) return;
+
+  const q = tabletopCmdSearchQuery.trim().toLowerCase();
+  const localCmds = (typeof state !== 'undefined' && Array.isArray(state.collection))
+    ? state.collection
+        .filter(c => typeof isLegalCommander === 'function' && isLegalCommander(c))
+        .filter(c => !q || c.name.toLowerCase().includes(q))
+        .sort((a, b) => a.name.localeCompare(b.name))
+    : [];
+
+  const localNames = new Set(localCmds.map(c => c.name.toLowerCase()));
+  const remoteOnly = tabletopCmdRemoteResults.filter(r => !localNames.has(r.name.toLowerCase()));
+
+  const localHtml = localCmds.length > 0 ? `
+    <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 pt-1">Aus deiner Sammlung (${localCmds.length})</p>
+    ${localCmds.slice(0, 24).map(cmd => {
+      const selected = p.commanderId === cmd.id;
+      const thumb = toScryfallArtCrop(cmd.image);
+      return `
+        <button onclick="selectTabletopPlayerCommander('${escapeAttr(cmd.id)}')" class="w-full text-left rounded-xl px-2.5 py-2 border flex items-center gap-2.5 active:scale-[0.99] transition ${
+          selected ? 'bg-gold-400/15 border-gold-400/50 text-white' : 'bg-obsidian-950 border-white/[0.08] text-zinc-200 hover:border-white/20'
+        }">
+          <img src="${escapeAttr(thumb)}" alt="" loading="lazy" onerror="this.src='${escapeAttr(cmd.image)}'" class="w-12 h-9 rounded-lg object-cover shrink-0 bg-obsidian-900 border border-white/10" />
+          <div class="min-w-0 flex-1">
+            <p class="text-xs font-semibold truncate">${escapeHtml(cmd.name)}</p>
+            <div class="flex items-center gap-1 mt-0.5">${renderIdentityPips(cmd.color_identity)}</div>
+          </div>
+          ${selected ? '<span class="text-[10px] font-bold text-gold-300 shrink-0">Aktiv</span>' : ''}
+        </button>
+      `;
+    }).join('')}
+  ` : '';
+
+  const remoteHtml = tabletopCmdSearching
+    ? `<p class="text-[11px] text-gold-300/90 py-2 text-center">Suche weltweit auf Scryfall…</p>`
+    : remoteOnly.length > 0
+      ? `
+        <p class="text-[10px] font-semibold uppercase tracking-wider text-gold-300/80 pt-1.5">Alle MTG-Commander (Scryfall)</p>
+        ${remoteOnly.map((cmd) => {
+          const origIdx = tabletopCmdRemoteResults.indexOf(cmd);
+          const selected = p.commanderId === cmd.id;
+          return `
+            <button onclick="selectTabletopRemoteCommander(${origIdx})" class="w-full text-left rounded-xl px-2.5 py-2 border flex items-center gap-2.5 active:scale-[0.99] transition ${
+              selected ? 'bg-gold-400/15 border-gold-400/50 text-white' : 'bg-obsidian-950 border-white/[0.08] text-zinc-200 hover:border-white/20'
+            }">
+              <img src="${escapeAttr(cmd.art_crop)}" alt="" loading="lazy" class="w-12 h-9 rounded-lg object-cover shrink-0 bg-obsidian-900 border border-white/10" />
+              <div class="min-w-0 flex-1">
+                <p class="text-xs font-semibold truncate">${escapeHtml(cmd.name)}</p>
+                <div class="flex items-center gap-1 mt-0.5">${renderIdentityPips(cmd.color_identity)}</div>
+              </div>
+              ${selected ? '<span class="text-[10px] font-bold text-gold-300 shrink-0">Aktiv</span>' : ''}
+            </button>
+          `;
+        }).join('')}
+      `
+      : (q.length >= 2 && localCmds.length === 0 ? `<p class="text-[11px] text-zinc-500 py-2 text-center">Kein Commander für „${escapeHtml(tabletopCmdSearchQuery)}“ gefunden.</p>` : '');
+
+  listWrap.innerHTML = (localHtml + remoteHtml) || `<p class="text-[11px] text-zinc-500 py-2">Tippe oben einen Commander-Namen ein (z. B. Ur-Dragon, Atraxa, Krenko).</p>`;
 }
 
 function renderTabletopPlayerModal() {
@@ -1538,10 +1914,6 @@ function renderTabletopPlayerModal() {
   if (!p || !body) return;
 
   const comboLabel = getColorComboLabel(p.colors);
-  const allCmds = (typeof state !== 'undefined' && Array.isArray(state.collection))
-    ? state.collection.filter(c => typeof isLegalCommander === 'function' && isLegalCommander(c))
-        .sort((a, b) => a.name.localeCompare(b.name))
-    : [];
 
   const colorButtons = ['W', 'U', 'B', 'R', 'G'].map(c => {
     const active = p.colors.includes(c);
@@ -1557,6 +1929,8 @@ function renderTabletopPlayerModal() {
       </button>
     `;
   }).join('');
+
+  const quickPicks = ['The Ur-Dragon', 'Atraxa', 'Krenko', 'Edgar Markov', 'Yuriko', 'Meren'];
 
   body.innerHTML = `
     <div class="space-y-2">
@@ -1577,40 +1951,53 @@ function renderTabletopPlayerModal() {
       </div>
       <div class="grid grid-cols-5 gap-1.5">${colorButtons}</div>
       <p class="text-[11px] text-zinc-400 leading-snug">
-        Wähle eine oder mehrere Farben – die Effekte mischen sich live (z. B. Sumpf-Blasen + Gebirgs-Funken oder Ebene-Sonnenstrahlen + Feuer).
+        Effekte mischen sich live (z. B. Sumpf-Rauch & Blasen + Vulkan-Flammen & Funken + Arkan-Blitze).
       </p>
     </div>
 
     <div class="space-y-2 pt-2 border-t border-white/[0.08]">
-      <div class="flex items-center justify-between">
-        <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Commander (optional)</span>
-        ${p.commanderId ? `<button onclick="selectTabletopPlayerCommander(null)" class="text-[10px] text-zinc-400 hover:text-zinc-200">Entfernen</button>` : ''}
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Commander-Hintergrund (optional)</span>
+        ${p.commanderImage ? `<button onclick="selectTabletopPlayerCommander(null)" class="text-[10px] font-semibold text-red-300 hover:text-red-200">Hintergrund entfernen</button>` : ''}
       </div>
-      ${allCmds.length === 0
-        ? `<p class="text-[11px] text-zinc-500">Keine legendären Kreaturen in deiner Sammlung geladen.</p>`
-        : `<div class="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
-            ${allCmds.map(cmd => {
-              const selected = p.commanderId === cmd.id;
-              return `
-                <button onclick="selectTabletopPlayerCommander('${escapeAttr(cmd.id)}')" class="w-full text-left rounded-xl px-2.5 py-2 border flex items-center gap-2.5 active:scale-[0.99] transition ${
-                  selected ? 'bg-gold-400/15 border-gold-400/50 text-white' : 'bg-obsidian-950 border-white/[0.08] text-zinc-200 hover:border-white/20'
-                }">
-                  <img src="${escapeAttr(cmd.image)}" alt="" onerror="this.src='https://placehold.co/44x62/13151c/a1a1aa?text=CMD'" class="w-7 h-10 rounded object-cover shrink-0 bg-obsidian-900" />
-                  <div class="min-w-0 flex-1">
-                    <p class="text-xs font-semibold truncate">${escapeHtml(cmd.name)}</p>
-                    <div class="flex items-center gap-1 mt-0.5">${renderIdentityPips(cmd.color_identity)}</div>
-                  </div>
-                  ${selected ? '<span class="text-[10px] font-bold text-gold-300 shrink-0">Aktiv</span>' : ''}
-                </button>
-              `;
-            }).join('')}
-          </div>`}
+
+      ${p.commanderImage ? `
+        <div class="relative rounded-xl overflow-hidden border border-gold-400/40 h-20 flex items-end p-2.5">
+          <div class="absolute inset-0 bg-cover bg-center" style="background-image: url('${escapeAttr(toScryfallArtCrop(p.commanderImage))}'); background-position: center 22%; filter: brightness(0.68);"></div>
+          <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
+          <div class="relative z-10 flex items-center justify-between w-full gap-2">
+            <span class="text-xs font-bold text-white truncate">${escapeHtml(p.commanderName || p.name)}</span>
+            <span class="text-[10px] font-semibold text-gold-300 shrink-0">Aktiv</span>
+          </div>
+        </div>
+      ` : ''}
+
+      <input
+        id="tt-cmd-search-input"
+        type="text"
+        value="${escapeAttr(tabletopCmdSearchQuery)}"
+        oninput="handleTabletopCommanderSearch(this.value)"
+        placeholder="Jeden MTG-Commander suchen (z. B. Ur-Dragon, Atraxa, Liesa)..."
+        class="w-full px-3 py-2 rounded-xl bg-obsidian-950 border border-white/10 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-gold-400/60"
+      />
+
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+        ${quickPicks.map(name => `
+          <button onclick="quickSearchTabletopCommander('${escapeAttr(name)}')" class="shrink-0 px-2 py-1 rounded-lg bg-obsidian-950 border border-white/10 text-[10px] font-medium text-zinc-300 hover:border-gold-400/40 active:scale-95">
+            ${escapeHtml(name)}
+          </button>
+        `).join('')}
+      </div>
+
+      <div id="tt-cmd-results-list" class="max-h-44 overflow-y-auto space-y-1.5 pr-0.5"></div>
     </div>
 
     <button onclick="closeTabletopPlayerModal()" class="w-full py-2.5 rounded-xl bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-[0.99] transition">
       Fertig
     </button>
   `;
+
+  renderTabletopCommanderListOnly();
 }
 
 // ==========================================
@@ -1831,8 +2218,12 @@ function renderTabletop() {
   const diceColors = getDiceStageColors();
   const isCommanderTheme = tabletopState.diceStageTheme === 'commander';
   if (artEl) {
-    const safeUrl = String(p0.commanderImage || '').replace(/'/g, '%27').replace(/"/g, '%22');
+    const artCropUrl = toScryfallArtCrop(p0.commanderImage || '');
+    const safeUrl = artCropUrl.replace(/'/g, '%27').replace(/"/g, '%22');
     artEl.style.backgroundImage = tabletopState.mode === 'dice' && isCommanderTheme && safeUrl ? `url('${safeUrl}')` : 'none';
+    artEl.style.filter = 'brightness(0.46) contrast(1.12) saturate(1.18)';
+    artEl.style.transform = 'scale(1.03)';
+    artEl.style.backgroundPosition = 'center 22%';
   }
   if (auraEl) {
     auraEl.style.background = tabletopState.mode === 'dice' ? buildPlayerManaBackground(diceColors) : 'none';
@@ -1889,7 +2280,7 @@ function renderTabletop() {
       const dangerLife = p.life <= 10;
       const dangerCmd = p.cmdDmg >= 15;
       const dangerPoison = p.poison >= 7;
-      const safeImg = String(p.commanderImage || '').replace(/'/g, '%27').replace(/"/g, '%22');
+      const safeImg = toScryfallArtCrop(p.commanderImage || '').replace(/'/g, '%27').replace(/"/g, '%22');
       const manaBg = buildPlayerManaBackground(p.colors);
       const landSummary = getColorComboLabel(p.colors);
 
@@ -1900,11 +2291,13 @@ function renderTabletop() {
 
       return `
         <div id="tt-player-card-${idx}" class="relative ${isFs ? 'rounded-none border-0 h-full min-h-0' : `rounded-2xl border ${dangerLife ? 'border-red-500/55' : 'border-white/15'} min-h-[225px] ${count === 1 ? 'min-h-[410px]' : ''}`} bg-obsidian-950 flex flex-col justify-between overflow-hidden isolate ${shouldRotate ? 'rotate-180' : ''}">
-          <!-- Pro-Spieler Commander-Artwork + Mana-Farb-Atmosphäre + HiDPI Shader-Canvas -->
-          ${safeImg ? `<div class="absolute inset-[-18px] bg-cover bg-center pointer-events-none" style="background-image: url('${safeImg}'); filter: blur(22px) brightness(0.30) saturate(1.25); z-index: -4;"></div>` : ''}
-          <div class="absolute inset-0 pointer-events-none" style="background: ${manaBg}; z-index: -3;"></div>
-          <canvas id="tt-player-canvas-${idx}" class="absolute inset-0 w-full h-full pointer-events-none" style="z-index: -2;"></canvas>
-          <div class="absolute inset-0 pointer-events-none" style="background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0.06) 0%, rgba(6,8,12,0.58) 100%); z-index: -1;"></div>
+          <!-- 1) Scharfes Full-Bleed Commander-Artwork (art_crop!) -->
+          ${safeImg ? `<div class="absolute inset-0 bg-cover pointer-events-none" style="background-image: url('${safeImg}'); background-position: center 22%; filter: brightness(0.62) contrast(1.10) saturate(1.18); z-index: -4;"></div>` : ''}
+          <!-- 2) Mana-Farben-Atmosphäre + sanfte Rand-Vignette für Lesbarkeit -->
+          <div class="absolute inset-0 pointer-events-none" style="background: ${manaBg}; opacity: ${safeImg ? '0.82' : '1'}; z-index: -3;"></div>
+          <div class="absolute inset-0 pointer-events-none" style="background: linear-gradient(to bottom, rgba(6,8,12,0.52) 0%, rgba(6,8,12,0.14) 45%, rgba(6,8,12,0.62) 100%); z-index: -2;"></div>
+          <!-- 3) Realistische Kino-VFX (Rauch, Flammen, Blasen, Funken, Blitze) LIVE VOR DEM ARTWORK! -->
+          <canvas id="tt-player-canvas-${idx}" class="absolute inset-0 w-full h-full pointer-events-none" style="z-index: -1;"></canvas>
 
           <!-- Instant Tap-Flash Overlay -->
           <div id="tt-life-flash-${idx}" class="df-life-flash z-0"></div>
@@ -1921,9 +2314,10 @@ function renderTabletop() {
 
           <!-- Header: Spielername + antippbare Mana-Farben/Commander-Konfig + Extras -->
           <div class="relative z-10 flex items-center justify-between gap-1.5 ${isFs ? 'px-4 pt-safe' : 'px-3 pt-2.5'} pointer-events-none">
-            <button onclick="openTabletopPlayerModal(${idx})" class="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/50 backdrop-blur-md border border-white/15 hover:border-gold-400/50 active:scale-95 transition min-w-0 max-w-[66%]">
+            <button onclick="openTabletopPlayerModal(${idx})" class="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/55 backdrop-blur-md border border-white/18 hover:border-gold-400/50 active:scale-95 transition min-w-0 max-w-[68%]">
               <span class="flex items-center gap-0.5 shrink-0">${renderIdentityPips(p.colors)}</span>
               <span class="text-xs font-semibold text-zinc-100 truncate">${escapeHtml(p.name)}</span>
+              <span class="text-[10px] text-gold-300/85 shrink-0">${p.commanderImage ? '▾' : '· CMD ▾'}</span>
             </button>
             <button onclick="togglePlayerExtras(${idx})" class="pointer-events-auto px-2.5 py-1.5 rounded-xl bg-black/50 backdrop-blur-md border border-white/12 text-[11px] font-semibold text-zinc-200 active:scale-95 shrink-0">
               ${p.cmdDmg > 0 || p.poison > 0 || p.tax > 0 ? `CMD ${p.cmdDmg} · G ${p.poison}` : 'Details ▾'}
