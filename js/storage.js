@@ -732,6 +732,10 @@ function setJsonImportMode(mode) {
   if (typeof renderSyncStatus === 'function') renderSyncStatus();
 }
 
+function getCollectionTotalCopies(collection) {
+  return (collection || []).reduce((sum, c) => sum + (c.quantity || 1), 0);
+}
+
 function exportDataJson() {
   const now = new Date().toISOString();
   state.meta = {
@@ -756,7 +760,8 @@ function exportDataJson() {
 
   if (typeof renderSyncStatus === 'function') renderSyncStatus();
   if (typeof showToast === 'function') {
-    showToast(`data.json exportiert (${state.collection.length} Karten · ${state.decks.length} Decks)`, '💾');
+    const totalCopies = getCollectionTotalCopies(state.collection);
+    showToast(`data.json exportiert (${totalCopies} Karten · ${state.decks.length} Decks)`, '💾');
   }
 }
 
@@ -837,7 +842,8 @@ async function syncFromRemoteDataJson({ manual = false } = {}) {
     remoteSyncInfo = {
       status: 'available',
       updatedAt: normalized.updatedAt,
-      count: normalized.collection.length,
+      count: getCollectionTotalCopies(normalized.collection),
+      uniqueCount: normalized.collection.length,
       deckCount: normalized.decks.length,
       payload: normalized
     };
@@ -846,10 +852,11 @@ async function syncFromRemoteDataJson({ manual = false } = {}) {
     const localTs = parseTimestamp(state.meta?.updatedAt);
     const remoteTs = parseTimestamp(normalized.updatedAt);
     const isDirty = Boolean(state.meta?.dirty);
+    const remoteTotal = getCollectionTotalCopies(normalized.collection);
 
     if (!localHasData) {
       applyImportedData(normalized, { markClean: true });
-      showToast(`Aus data.json geladen (${normalized.collection.length} Karten)`, '☁️');
+      showToast(`Aus data.json geladen (${remoteTotal} Karten)`, '☁️');
       return;
     }
 
@@ -863,20 +870,20 @@ async function syncFromRemoteDataJson({ manual = false } = {}) {
         renderSyncStatus();
         showSyncConflictBanner(
           normalized,
-          `Du hast lokale Änderungen. Server-Stand: ${normalized.collection.length} Karten · ${normalized.decks.length} Deck(s) (${formatDateTime(normalized.updatedAt)}).`
+          `Du hast lokale Änderungen. Server-Stand: ${remoteTotal} Karten · ${normalized.decks.length} Deck(s) (${formatDateTime(normalized.updatedAt)}).`
         );
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
       applyImportedData(normalized, { markClean: true });
-      showToast(`Aus data.json aktualisiert (${normalized.collection.length} Karten)`, '🔄');
+      showToast(`Aus data.json aktualisiert (${remoteTotal} Karten)`, '🔄');
       return;
     }
 
     if (remoteTs > localTs) {
       if (!isDirty) {
         applyImportedData(normalized, { markClean: true });
-        showToast(`Neuer Stand aus data.json geladen (${normalized.collection.length} Karten)`, '☁️');
+        showToast(`Neuer Stand aus data.json geladen (${remoteTotal} Karten)`, '☁️');
       } else {
         renderSyncStatus();
         showSyncConflictBanner(normalized);
@@ -912,13 +919,14 @@ function renderSyncStatus() {
     if (!localHasData) {
       localEl.textContent = 'Leer (0 Karten)';
     } else {
-      localEl.textContent = `${state.collection.length} Karten · ${state.decks.length} Deck(s) · ${formatDateTime(localTs)}`;
+      const totalCopies = getCollectionTotalCopies(state.collection);
+      localEl.textContent = `${totalCopies} Karten (${state.collection.length} versch.) · ${formatDateTime(localTs)}`;
     }
 
     if (remoteSyncInfo.status === 'checking') {
       remoteEl.textContent = 'Prüfe ./data.json...';
     } else if (remoteSyncInfo.status === 'available') {
-      remoteEl.textContent = `${remoteSyncInfo.count} Karten · ${remoteSyncInfo.deckCount} Deck(s) · ${formatDateTime(remoteSyncInfo.updatedAt)}`;
+      remoteEl.textContent = `${remoteSyncInfo.count} Karten (${remoteSyncInfo.uniqueCount || remoteSyncInfo.count} versch.) · ${formatDateTime(remoteSyncInfo.updatedAt)}`;
     } else if (remoteSyncInfo.status === 'empty') {
       remoteEl.textContent = 'Vorhanden (noch leer)';
     } else {
