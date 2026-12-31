@@ -85,6 +85,8 @@ function getDiceStageColors() {
 const tabletopState = {
   open: false,
   mode: 'life', // 'life' | 'dice'
+  fullscreen: false,
+  fullscreenMenuOpen: false,
   playerCount: 2, // 1 | 2 | 4
   flipTop: true,
   fxEnabled: true,
@@ -230,6 +232,23 @@ function toggleTabletopSound() {
   renderTabletop();
 }
 
+function playLifeTick(delta) {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  const baseFreq = delta > 0 ? (Math.abs(delta) >= 5 ? 620 : 520) : (Math.abs(delta) >= 5 ? 240 : 310);
+  osc.frequency.setValueAtTime(baseFreq, now);
+  osc.frequency.exponentialRampToValueAtTime(delta > 0 ? baseFreq * 1.18 : baseFreq * 0.78, now + 0.045);
+  gain.gain.setValueAtTime(0.06, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.055);
+}
+
 function setDiceStageTheme(themeKey) {
   tabletopState.diceStageTheme = themeKey;
   canvasWorlds.delete('bg-dice');
@@ -237,14 +256,15 @@ function setDiceStageTheme(themeKey) {
 }
 
 const playerDeltaTimers = [null, null, null, null];
+const playerFlashTimers = [null, null, null, null];
 let wakeLockSentinel = null;
 
 // ==========================================
-// EPISCHE KOMBINIERBARE MAGIC MANA-LAND PARTIKEL-ENGINE
+// REALISTISCHE HIDPI MAGIC MANA-LAND PARTIKEL- & SHADER-ENGINE
 // ==========================================
 let fxRafId = null;
 let fxLastTime = 0;
-const canvasWorlds = new Map(); // key -> { key, colorsKey, width, height, smoke, bubbles, pops, embers, rays, waves, fireflies, leaves, goldDust, dust }
+const canvasWorlds = new Map();
 let diceBurstParticles = [];
 
 function createManaWorld(colors, w, h) {
@@ -258,156 +278,245 @@ function createManaWorld(colors, w, h) {
     width: w,
     height: h,
     t: Math.random() * 100,
-    // B (Sumpf): Rauchschwaden + aufsteigende & platzende Sumpfblasen + lila/giftgrüne Irrlichter
+    // Mehrschichtiger volumetrischer Nebel & Rauch
     smoke: [],
+    // B (Sumpf): Realistische zähflüssige Sumpfblasen + Doppel-Ringe + Spritzer + Irrlichter
     bubbles: [],
     pops: [],
-    // R (Gebirge): Feuerfunken + aufsteigende Asche + dunkler Vulkanrauch
+    splashes: [],
+    wisps: [],
+    // R (Gebirge): Glühende Lava-Risse + Kometen-Feuerfunken + glimmende Asche
+    cracks: [],
     embers: [],
-    // W (Ebene): Sonnenstrahlen + Goldstaub
+    ashes: [],
+    // W (Ebene): Kathedralen-Sonnenstrahlen + weiches Gold-Bokeh + 4-Zack-Lichtsterne
     rays: [],
     goldDust: [],
-    // U (Insel): Äther-Wellen + schwebende Mana-Orbs
+    // U (Insel): Lichtbrechungs-Kaustiken + arkaner Runenring + aufsteigende Luftblasen
+    caustics: [],
     orbs: [],
-    // G (Wald): Glühwürmchen + treibende Blätter
+    runes: [],
+    // G (Wald): Blätterdach-Sonnenstrahlen + wandernde Glühwürmchen + 3D-taumelnde Blätter
+    canopyRays: [],
     fireflies: [],
     leaves: [],
-    // Farblos: Kosmischer Staub
-    dust: []
+    // Farblos: Kristallsplitter
+    dust: [],
+    // Interaktive Lebens-Tap-Impulse
+    impulses: []
   };
 
-  // --- SCHWARZ (SUMPF): Blubbernde Sumpfblasen & lila Rauch ---
+  // --- SCHWARZ (SUMPF): Volumetrischer Sumpfnebel, glänzende Gasblasen & Irrlichter ---
   if (has('B')) {
-    const smokeN = Math.max(5, Math.round(9 * densityScale));
+    const smokeN = Math.max(7, Math.round(12 * densityScale));
     for (let i = 0; i < smokeN; i++) {
+      const layer = i % 3;
       world.smoke.push({
         x: Math.random() * w,
-        y: h * 0.45 + Math.random() * h * 0.7,
-        r: Math.min(w, h) * (0.28 + Math.random() * 0.30),
-        vx: (Math.random() - 0.5) * 0.25,
-        vy: -(0.14 + Math.random() * 0.22),
-        color: i % 3 === 0 ? 'rgba(126, 34, 206, 0.20)' : i % 3 === 1 ? 'rgba(16, 120, 90, 0.14)' : 'rgba(30, 14, 48, 0.28)',
+        y: h * (0.45 + Math.random() * 0.68),
+        rx: Math.min(w, h) * (0.34 + Math.random() * 0.36),
+        ry: Math.min(w, h) * (0.18 + Math.random() * 0.22),
+        vx: (Math.random() - 0.5) * (0.18 + layer * 0.12),
+        vy: -(0.08 + Math.random() * 0.18),
+        color: layer === 0
+          ? 'rgba(88, 28, 135, 0.26)'
+          : layer === 1
+            ? 'rgba(13, 148, 136, 0.14)'
+            : 'rgba(24, 12, 42, 0.34)',
         phase: Math.random() * Math.PI * 2
       });
     }
-    const bubN = Math.max(7, Math.round(14 * densityScale));
+    const bubN = Math.max(9, Math.round(17 * densityScale));
     for (let i = 0; i < bubN; i++) {
       world.bubbles.push({
         x: Math.random() * w,
-        y: h * 0.35 + Math.random() * h * 0.75,
-        r: 2.5 + Math.random() * 5.8,
-        vy: -(0.28 + Math.random() * 0.45),
-        popY: h * (0.18 + Math.random() * 0.45),
+        y: h * 0.38 + Math.random() * h * 0.72,
+        r: 3.0 + Math.random() * 7.2,
+        vy: -(0.24 + Math.random() * 0.46),
+        popY: h * (0.16 + Math.random() * 0.48),
         phase: Math.random() * Math.PI * 2,
-        hue: i % 3 === 0 ? '#34d399' : '#c084fc'
+        wobbleSpeed: 0.04 + Math.random() * 0.04,
+        hue: i % 3 === 0 ? '#2dd4bf' : i % 3 === 1 ? '#c084fc' : '#a855f7'
+      });
+    }
+    const wispN = Math.max(5, Math.round(10 * densityScale));
+    for (let i = 0; i < wispN; i++) {
+      world.wisps.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        size: 1.5 + Math.random() * 2.5,
+        vy: -(0.16 + Math.random() * 0.28),
+        phase: Math.random() * Math.PI * 2,
+        color: i % 2 === 0 ? '#c084fc' : '#34d399'
       });
     }
   }
 
-  // --- ROT (GEBIRGE): Magma-Glut, flackernde Funken & Feuerrauch ---
+  // --- ROT (GEBIRGE / VULKAN): Glühende Lava-Risse, Funken-Schweife & Vulkanasche ---
   if (has('R')) {
-    const smokeN = Math.max(4, Math.round(6 * densityScale));
+    const crackCount = Math.max(3, Math.round(5 * densityScale));
+    for (let i = 0; i < crackCount; i++) {
+      const pts = [];
+      let cx = w * (0.08 + (i / crackCount) * 0.84 + (Math.random() - 0.5) * 0.08);
+      let cy = h;
+      pts.push({ x: cx, y: cy });
+      const segs = 4 + Math.floor(Math.random() * 3);
+      for (let s = 1; s <= segs; s++) {
+        cx += (Math.random() - 0.5) * 34;
+        cy -= (h * 0.24) / segs + Math.random() * 8;
+        pts.push({ x: cx, y: cy });
+      }
+      world.cracks.push({ pts, phase: Math.random() * Math.PI * 2, width: 1.2 + Math.random() * 1.4 });
+    }
+    const smokeN = Math.max(5, Math.round(8 * densityScale));
     for (let i = 0; i < smokeN; i++) {
       world.smoke.push({
         x: Math.random() * w,
-        y: h * 0.5 + Math.random() * h * 0.6,
-        r: Math.min(w, h) * (0.24 + Math.random() * 0.26),
+        y: h * 0.45 + Math.random() * h * 0.65,
+        rx: Math.min(w, h) * (0.28 + Math.random() * 0.30),
+        ry: Math.min(w, h) * (0.20 + Math.random() * 0.20),
         vx: (Math.random() - 0.5) * 0.35,
-        vy: -(0.25 + Math.random() * 0.35),
-        color: i % 2 === 0 ? 'rgba(185, 28, 28, 0.17)' : 'rgba(67, 20, 7, 0.24)',
+        vy: -(0.22 + Math.random() * 0.35),
+        color: i % 2 === 0 ? 'rgba(185, 28, 28, 0.20)' : 'rgba(28, 12, 8, 0.34)',
         phase: Math.random() * Math.PI * 2
       });
     }
-    const emberN = Math.max(14, Math.round(28 * densityScale));
+    const emberN = Math.max(18, Math.round(36 * densityScale));
     for (let i = 0; i < emberN; i++) {
       world.embers.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: 1.2 + Math.random() * 2.8,
-        vy: -(0.75 + Math.random() * 1.45),
-        vx: (Math.random() - 0.5) * 0.55,
+        size: 1.1 + Math.random() * 2.4,
+        vy: -(0.95 + Math.random() * 2.1),
+        vx: (Math.random() - 0.5) * 0.75,
         phase: Math.random() * Math.PI * 2,
-        color: i % 4 === 0 ? '#fef08a' : i % 2 === 0 ? '#fb923c' : '#ef4444'
+        curl: 0.04 + Math.random() * 0.05,
+        hot: i % 3 === 0
+      });
+    }
+    const ashN = Math.max(8, Math.round(14 * densityScale));
+    for (let i = 0; i < ashN; i++) {
+      world.ashes.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        size: 1.4 + Math.random() * 2.6,
+        vy: -(0.25 + Math.random() * 0.45),
+        vx: (Math.random() - 0.5) * 0.4,
+        rot: Math.random() * Math.PI * 2,
+        phase: Math.random() * Math.PI * 2
       });
     }
   }
 
-  // --- WEISS (EBENE): Sonnenstrahlen & Goldstaub ---
+  // --- WEISS (EBENE / SONNENTEMPEL): Kathedralen-Strahlen, Gold-Bokeh & Lichtsterne ---
   if (has('W')) {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       world.rays.push({
-        x: w * (0.12 + i * 0.26),
-        width: w * (0.14 + Math.random() * 0.10),
+        x: w * (0.04 + i * 0.22),
+        width: w * (0.11 + Math.random() * 0.11),
         phase: Math.random() * Math.PI * 2,
-        speed: 0.012 + Math.random() * 0.01
+        speed: 0.010 + Math.random() * 0.010,
+        tilt: w * (0.14 + Math.random() * 0.10)
       });
     }
-    const dustN = Math.max(12, Math.round(22 * densityScale));
+    const dustN = Math.max(16, Math.round(28 * densityScale));
     for (let i = 0; i < dustN; i++) {
       world.goldDust.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: 1.0 + Math.random() * 2.2,
-        vy: -(0.18 + Math.random() * 0.34),
+        size: i % 5 === 0 ? 4.5 + Math.random() * 5.5 : 1.0 + Math.random() * 2.2,
+        bokeh: i % 5 === 0,
+        star: i % 4 === 1,
+        vy: -(0.14 + Math.random() * 0.34),
         phase: Math.random() * Math.PI * 2,
         color: i % 3 === 0 ? '#ffffff' : '#fde68a'
       });
     }
   }
 
-  // --- BLAU (INSEL): Arkanes Meer & schwebende Mana-Orbs ---
+  // --- BLAU (INSEL / ARKANES MEER): Realistische Wasser-Kaustiken, Wellen & Runen ---
   if (has('U')) {
-    const orbN = Math.max(12, Math.round(20 * densityScale));
+    const caustN = Math.max(4, Math.round(7 * densityScale));
+    for (let i = 0; i < caustN; i++) {
+      world.caustics.push({
+        x: Math.random() * w,
+        y: h * (0.12 + Math.random() * 0.72),
+        rx: w * (0.16 + Math.random() * 0.18),
+        ry: h * (0.05 + Math.random() * 0.07),
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.015 + Math.random() * 0.015
+      });
+    }
+    const orbN = Math.max(14, Math.round(24 * densityScale));
     for (let i = 0; i < orbN; i++) {
       world.orbs.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: 1.3 + Math.random() * 2.8,
-        vx: 0.18 + Math.random() * 0.35,
-        vy: -(0.15 + Math.random() * 0.32),
+        size: 1.4 + Math.random() * 3.6,
+        isBubble: i % 2 === 0,
+        vx: (Math.random() - 0.3) * 0.32,
+        vy: -(0.20 + Math.random() * 0.44),
         phase: Math.random() * Math.PI * 2,
-        color: i % 2 === 0 ? '#38bdf8' : '#93c5fd'
+        color: i % 2 === 0 ? '#38bdf8' : '#7dd3fc'
       });
     }
+    world.runes.push({
+      x: w * 0.5,
+      y: h * 0.5,
+      r: Math.min(w, h) * 0.34,
+      rot: Math.random() * Math.PI * 2
+    });
   }
 
-  // --- GRÜN (WALD): Pulsierende Glühwürmchen & treibende Blätter ---
+  // --- GRÜN (WALD / URWALD): Blätterdach-Licht, echte Glühwürmchen & 3D-Blätter ---
   if (has('G')) {
-    const ffN = Math.max(10, Math.round(18 * densityScale));
+    for (let i = 0; i < 3; i++) {
+      world.canopyRays.push({
+        x: w * (0.15 + i * 0.32),
+        width: w * (0.13 + Math.random() * 0.08),
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+    const ffN = Math.max(14, Math.round(24 * densityScale));
     for (let i = 0; i < ffN; i++) {
       world.fireflies.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: 1.4 + Math.random() * 2.4,
-        vx: (Math.random() - 0.5) * 0.45,
-        vy: -(0.12 + Math.random() * 0.28),
+        size: 1.3 + Math.random() * 2.2,
+        angle: Math.random() * Math.PI * 2,
+        speed: 0.28 + Math.random() * 0.45,
         phase: Math.random() * Math.PI * 2,
-        color: i % 2 === 0 ? '#bef264' : '#4ade80'
+        pulseSpeed: 0.025 + Math.random() * 0.03,
+        color: i % 2 === 0 ? '#d9f99d' : '#4ade80'
       });
     }
-    const leafN = Math.max(4, Math.round(8 * densityScale));
+    const leafN = Math.max(6, Math.round(11 * densityScale));
     for (let i = 0; i < leafN; i++) {
       world.leaves.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: 4 + Math.random() * 4.5,
+        size: 5.5 + Math.random() * 5.5,
         rot: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() - 0.5) * 0.03,
-        vy: 0.22 + Math.random() * 0.35,
+        rotSpeed: (Math.random() - 0.5) * 0.025,
+        tumble: Math.random() * Math.PI * 2,
+        tumbleSpeed: 0.03 + Math.random() * 0.03,
+        vy: 0.22 + Math.random() * 0.38,
         phase: Math.random() * Math.PI * 2,
-        color: i % 2 === 0 ? 'rgba(74, 222, 128, 0.42)' : 'rgba(163, 230, 53, 0.35)'
+        color: i % 3 === 0 ? '#4ade80' : i % 3 === 1 ? '#84cc16' : '#22c55e'
       });
     }
   }
 
-  // --- FARBLOS (ÖDNIS) ---
+  // --- FARBLOS (ÖDNIS): Kristalline Splitter ---
   if (cols.length === 0) {
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 22; i++) {
       world.dust.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: 1.2 + Math.random() * 2.0,
-        vy: -(0.2 + Math.random() * 0.3),
+        size: 1.5 + Math.random() * 3.0,
+        vy: -(0.18 + Math.random() * 0.32),
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 0.03,
         phase: Math.random() * Math.PI * 2
       });
     }
@@ -424,232 +533,564 @@ function drawManaWorld(ctx, world, dt, includeBurst = false) {
 
   const has = (c) => world.colors.includes(c);
 
-  // 1) WEISS (EBENE): Sanfte goldene Sonnenstrahlen von oben
+  // 1) WEISS (EBENE): Kathedralen-Sonnenstrahlen (additiv weich)
   if (has('W') && world.rays.length > 0) {
     ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const crown = ctx.createRadialGradient(w * 0.5, 0, 0, w * 0.5, 0, h * 0.65);
+    crown.addColorStop(0, 'rgba(254, 243, 199, 0.16)');
+    crown.addColorStop(0.5, 'rgba(212, 168, 83, 0.06)');
+    crown.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = crown;
+    ctx.fillRect(0, 0, w, h * 0.65);
+
     for (const ray of world.rays) {
       ray.phase += ray.speed * dt;
-      const alpha = 0.055 + 0.035 * Math.sin(ray.phase);
-      const grad = ctx.createLinearGradient(ray.x, 0, ray.x + w * 0.22, h * 0.85);
-      grad.addColorStop(0, `rgba(254, 240, 185, ${alpha})`);
-      grad.addColorStop(0.65, `rgba(212, 168, 83, ${alpha * 0.45})`);
+      const sway = Math.sin(ray.phase * 0.7) * 18;
+      const alpha = 0.05 + 0.045 * (0.5 + 0.5 * Math.sin(ray.phase));
+      const grad = ctx.createLinearGradient(ray.x + sway, 0, ray.x + ray.tilt + sway, h * 0.92);
+      grad.addColorStop(0, `rgba(254, 249, 195, ${alpha})`);
+      grad.addColorStop(0.55, `rgba(245, 208, 138, ${alpha * 0.42})`);
       grad.addColorStop(1, 'rgba(212, 168, 83, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.moveTo(ray.x - ray.width * 0.35, 0);
-      ctx.lineTo(ray.x + ray.width * 0.35, 0);
-      ctx.lineTo(ray.x + ray.width * 0.95 + w * 0.16, h);
-      ctx.lineTo(ray.x - ray.width * 0.15 + w * 0.16, h);
+      ctx.moveTo(ray.x - ray.width * 0.32 + sway, 0);
+      ctx.lineTo(ray.x + ray.width * 0.32 + sway, 0);
+      ctx.lineTo(ray.x + ray.width * 0.95 + ray.tilt + sway, h);
+      ctx.lineTo(ray.x - ray.width * 0.15 + ray.tilt + sway, h);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
   }
 
-  // 2) ROT (GEBIRGE): Pulsierendes Magma-Glühen am unteren Horizont
-  if (has('R')) {
-    const pulse = 0.20 + 0.07 * Math.sin(world.t * 2.4);
-    const lava = ctx.createLinearGradient(0, h, 0, h * 0.45);
-    lava.addColorStop(0, `rgba(234, 88, 12, ${pulse})`);
-    lava.addColorStop(0.45, `rgba(185, 28, 28, ${pulse * 0.55})`);
-    lava.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = lava;
-    ctx.fillRect(0, h * 0.42, w, h * 0.58);
+  // 2) GRÜN (WALD): Sanfte Smaragd-Lichtstrahlen durchs Blätterdach
+  if (has('G') && world.canopyRays.length > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const ray of world.canopyRays) {
+      ray.phase += 0.009 * dt;
+      const alpha = 0.035 + 0.03 * (0.5 + 0.5 * Math.sin(ray.phase));
+      const grad = ctx.createLinearGradient(ray.x, 0, ray.x + w * 0.12, h * 0.85);
+      grad.addColorStop(0, `rgba(163, 230, 53, ${alpha})`);
+      grad.addColorStop(0.6, `rgba(34, 197, 94, ${alpha * 0.4})`);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(ray.x - ray.width * 0.25, 0);
+      ctx.lineTo(ray.x + ray.width * 0.25, 0);
+      ctx.lineTo(ray.x + ray.width * 0.8 + w * 0.1, h);
+      ctx.lineTo(ray.x - ray.width * 0.1 + w * 0.1, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
-  // 3) BLAU (INSEL): Sanfte arkan-ozeanische Wellen am Grund
+  // 3) BLAU (INSEL): Realistische Unterwasser-Kaustiken + schäumende Wellen + Runenring
   if (has('U')) {
-    for (let layer = 0; layer < 2; layer++) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const c of world.caustics) {
+      c.phase += c.speed * dt;
+      const cx = c.x + Math.sin(c.phase) * 26;
+      const cy = c.y + Math.cos(c.phase * 0.8) * 12;
+      const alpha = 0.05 + 0.05 * (0.5 + 0.5 * Math.sin(c.phase * 1.4));
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(1, c.ry / c.rx);
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, c.rx);
+      g.addColorStop(0, `rgba(125, 211, 252, ${alpha})`);
+      g.addColorStop(0.6, `rgba(56, 189, 248, ${alpha * 0.4})`);
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
       ctx.beginPath();
-      const baseY = h * (0.76 + layer * 0.09);
-      const amp = 7 + layer * 4;
-      const freq = 0.014 - layer * 0.003;
-      const speed = (layer === 0 ? 1.4 : -1.0) * world.t;
+      ctx.arc(0, 0, c.rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    // Feiner rotierender arkaner Runenring
+    for (const rune of world.runes) {
+      rune.rot += 0.0028 * dt;
+      const pulse = 0.07 + 0.04 * Math.sin(world.t * 1.6);
+      ctx.save();
+      ctx.translate(rune.x, rune.y);
+      ctx.rotate(rune.rot);
+      ctx.strokeStyle = `rgba(125, 211, 252, ${pulse})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, rune.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, rune.r * 0.84, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let k = 0; k < 12; k++) {
+        const a = (Math.PI * 2 * k) / 12;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * rune.r * 0.84, Math.sin(a) * rune.r * 0.84);
+        ctx.lineTo(Math.cos(a) * rune.r, Math.sin(a) * rune.r);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Mehrschichtige Ozeanwellen mit leuchtendem Wellenkamm
+    for (let layer = 0; layer < 3; layer++) {
+      const baseY = h * (0.74 + layer * 0.08);
+      const amp = 6 + layer * 3.5;
+      const freq = 0.015 - layer * 0.003;
+      const speed = (layer % 2 === 0 ? 1.35 : -0.95) * world.t;
+      ctx.beginPath();
       ctx.moveTo(0, h);
-      for (let x = 0; x <= w; x += 12) {
-        const y = baseY + Math.sin(x * freq + speed) * amp;
+      const crestPts = [];
+      for (let x = 0; x <= w; x += 10) {
+        const y = baseY + Math.sin(x * freq + speed) * amp + Math.cos(x * freq * 1.7 - speed * 0.6) * (amp * 0.35);
         ctx.lineTo(x, y);
+        crestPts.push([x, y]);
       }
       ctx.lineTo(w, h);
       ctx.closePath();
-      ctx.fillStyle = layer === 0 ? 'rgba(56, 189, 248, 0.11)' : 'rgba(37, 99, 235, 0.14)';
+      ctx.fillStyle = layer === 0
+        ? 'rgba(56, 189, 248, 0.09)'
+        : layer === 1
+          ? 'rgba(37, 99, 235, 0.13)'
+          : 'rgba(14, 116, 144, 0.16)';
       ctx.fill();
+
+      // Glänzender Wellenkamm
+      ctx.beginPath();
+      crestPts.forEach(([x, y], idx) => idx === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
+      ctx.strokeStyle = layer === 0 ? 'rgba(186, 230, 253, 0.28)' : 'rgba(125, 211, 252, 0.18)';
+      ctx.lineWidth = layer === 0 ? 1.4 : 1;
+      ctx.stroke();
     }
   }
 
-  // 4) RAUCHSCHWADEN (Sumpf & Gebirge)
+  // 4) SCHWARZ (SUMPF): Tiefes giftiges Moor-Leuchten am Boden
+  if (has('B')) {
+    const bogPulse = 0.18 + 0.06 * Math.sin(world.t * 1.7);
+    const bog = ctx.createLinearGradient(0, h, 0, h * 0.52);
+    bog.addColorStop(0, `rgba(107, 33, 168, ${bogPulse})`);
+    bog.addColorStop(0.45, `rgba(13, 148, 136, ${bogPulse * 0.42})`);
+    bog.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = bog;
+    ctx.fillRect(0, h * 0.5, w, h * 0.5);
+  }
+
+  // 5) ROT (GEBIRGE): Lebendiges Magma-Glühen + pulsierende Lava-Risse am Boden
+  if (has('R')) {
+    const pulse = 0.26 + 0.09 * Math.sin(world.t * 2.5);
+    const lava = ctx.createLinearGradient(0, h, 0, h * 0.42);
+    lava.addColorStop(0, `rgba(249, 115, 22, ${pulse})`);
+    lava.addColorStop(0.28, `rgba(220, 38, 38, ${pulse * 0.65})`);
+    lava.addColorStop(0.65, `rgba(127, 29, 29, ${pulse * 0.28})`);
+    lava.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = lava;
+    ctx.fillRect(0, h * 0.40, w, h * 0.60);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const crack of world.cracks) {
+      const glow = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(world.t * 2.8 + crack.phase));
+      ctx.beginPath();
+      crack.pts.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+      ctx.strokeStyle = `rgba(251, 146, 60, ${glow * 0.55})`;
+      ctx.lineWidth = crack.width * 3.2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(254, 240, 138, ${glow * 0.85})`;
+      ctx.lineWidth = crack.width;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 6) VOLUMETRISCHER RAUCH & NEBELSCHWADEN (Sumpf & Gebirge)
   for (const s of world.smoke) {
-    s.phase += 0.01 * dt;
-    s.x += (s.vx + Math.sin(s.phase) * 0.18) * dt;
+    s.phase += 0.011 * dt;
+    s.x += (s.vx + Math.sin(s.phase) * 0.22) * dt;
     s.y += s.vy * dt;
-    if (s.y + s.r < -20) {
-      s.y = h + s.r * 0.7;
+    if (s.y + s.ry < -30) {
+      s.y = h + s.ry * 0.85;
       s.x = Math.random() * w;
     }
-    const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.r);
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.scale(1, s.ry / s.rx);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, s.rx);
     g.addColorStop(0, s.color);
+    g.addColorStop(0.55, s.color.replace(/[\d.]+\)$/, '0.07)'));
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.arc(0, 0, s.rx, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
-  // 5) SCHWARZ (SUMPF): Aufsteigende & platzende Sumpfblasen!
+  // 7) SCHWARZ (SUMPF): Realistische glänzende Sumpfblasen + Doppel-Ringe + Spritzer + Irrlichter
   if (has('B')) {
     for (const b of world.bubbles) {
-      b.phase += 0.03 * dt;
+      b.phase += b.wobbleSpeed * dt;
       b.y += b.vy * dt;
-      b.x += Math.sin(b.phase) * 0.32 * dt;
+      b.x += Math.sin(b.phase) * 0.36 * dt;
 
       if (b.y <= b.popY) {
-        world.pops.push({ x: b.x, y: b.y, r: b.r * 0.8, maxR: b.r * 2.4, alpha: 0.75, color: b.hue });
-        b.y = h + 10 + Math.random() * 25;
+        // Doppelter Aufplatz-Ring + kleine Spritzer
+        world.pops.push({ x: b.x, y: b.y, r: b.r * 0.85, alpha: 0.85, color: b.hue, speed: 0.55 });
+        world.pops.push({ x: b.x, y: b.y, r: b.r * 0.4, alpha: 0.55, color: '#ffffff', speed: 0.32 });
+        const dropCount = 4 + Math.floor(Math.random() * 3);
+        for (let d = 0; d < dropCount; d++) {
+          const a = (Math.PI * 2 * d) / dropCount + Math.random() * 0.4;
+          const sp = 0.7 + Math.random() * 1.4;
+          world.splashes.push({
+            x: b.x, y: b.y,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp - 0.6,
+            r: 0.9 + Math.random() * 1.3,
+            life: 1,
+            color: b.hue
+          });
+        }
+        b.y = h + 14 + Math.random() * 30;
         b.x = Math.random() * w;
-        b.popY = h * (0.18 + Math.random() * 0.45);
+        b.popY = h * (0.16 + Math.random() * 0.48);
         continue;
       }
 
+      const squish = 1 + Math.sin(b.phase * 2.1) * 0.09;
       ctx.save();
-      ctx.globalAlpha = 0.58;
-      ctx.strokeStyle = b.hue;
-      ctx.lineWidth = 1.2;
+      ctx.translate(b.x, b.y);
+      ctx.scale(squish, 1 / squish);
+
+      // Durchscheinender Blasen-Körper mit Rand-Schimmer
+      const bg = ctx.createRadialGradient(-b.r * 0.25, -b.r * 0.25, b.r * 0.1, 0, 0, b.r);
+      bg.addColorStop(0, 'rgba(255, 255, 255, 0.12)');
+      bg.addColorStop(0.55, 'rgba(15, 10, 26, 0.30)');
+      bg.addColorStop(0.86, b.hue === '#2dd4bf' ? 'rgba(45, 212, 191, 0.46)' : 'rgba(192, 132, 252, 0.48)');
+      bg.addColorStop(1, 'rgba(255, 255, 255, 0.18)');
+      ctx.fillStyle = bg;
       ctx.beginPath();
-      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.arc(0, 0, b.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Gebogener Glanz-Reflex (Halbmond oben links)
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.lineWidth = Math.max(0.9, b.r * 0.16);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, b.r * 0.68, Math.PI * 1.12, Math.PI * 1.48);
       ctx.stroke();
 
-      // Innerer Sumpf-Schimmer + Glanzpunkt
-      ctx.fillStyle = b.hue === '#34d399' ? 'rgba(52, 211, 153, 0.14)' : 'rgba(168, 85, 247, 0.16)';
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      // Kleiner Gegenlicht-Reflex unten rechts
+      ctx.fillStyle = b.hue;
+      ctx.globalAlpha = 0.45;
       ctx.beginPath();
-      ctx.arc(b.x - b.r * 0.3, b.y - b.r * 0.3, Math.max(0.8, b.r * 0.24), 0, Math.PI * 2);
+      ctx.arc(b.r * 0.36, b.r * 0.36, Math.max(0.7, b.r * 0.16), 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
-    // Platzende Blasen-Ringe
     for (let i = world.pops.length - 1; i >= 0; i--) {
       const pop = world.pops[i];
-      pop.r += 0.45 * dt;
-      pop.alpha -= 0.045 * dt;
-      if (pop.alpha <= 0) {
-        world.pops.splice(i, 1);
-        continue;
-      }
+      pop.r += pop.speed * dt;
+      pop.alpha -= 0.042 * dt;
+      if (pop.alpha <= 0) { world.pops.splice(i, 1); continue; }
       ctx.save();
       ctx.globalAlpha = pop.alpha;
       ctx.strokeStyle = pop.color;
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
       ctx.arc(pop.x, pop.y, pop.r, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
-  }
 
-  // 6) ROT (GEBIRGE): Glühende Feuerfunken & Asche
-  for (const e of world.embers) {
-    e.phase += 0.055 * dt;
-    e.y += e.vy * dt;
-    e.x += (e.vx + Math.sin(e.phase) * 0.85) * dt;
-    if (e.y < -8) {
-      e.y = h + 6;
-      e.x = Math.random() * w;
+    for (let i = world.splashes.length - 1; i >= 0; i--) {
+      const sp = world.splashes[i];
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.vy += 0.09 * dt;
+      sp.life -= 0.045 * dt;
+      if (sp.life <= 0) { world.splashes.splice(i, 1); continue; }
+      ctx.globalAlpha = sp.life * 0.8;
+      ctx.fillStyle = sp.color;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.r * sp.life, 0, Math.PI * 2);
+      ctx.fill();
     }
-    if (e.x < -8) e.x = w + 6;
-    if (e.x > w + 8) e.x = -6;
 
-    const flicker = 0.5 + 0.5 * Math.sin(e.phase * 2.3);
-    ctx.globalAlpha = 0.45 + 0.55 * flicker;
-    ctx.fillStyle = e.color;
-    ctx.shadowBlur = 9;
-    ctx.shadowColor = e.color;
-    ctx.beginPath();
-    ctx.arc(e.x, e.y, e.size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // 7) WEISS (EBENE): Schwebender Goldstaub
-  for (const g of world.goldDust) {
-    g.phase += 0.025 * dt;
-    g.y += g.vy * dt;
-    g.x += Math.sin(g.phase) * 0.25 * dt;
-    if (g.y < -6) { g.y = h + 6; g.x = Math.random() * w; }
-    ctx.globalAlpha = 0.35 + 0.55 * Math.abs(Math.sin(g.phase));
-    ctx.fillStyle = g.color;
-    ctx.shadowBlur = 8;
-    ctx.shadowColor = '#f5d08a';
-    ctx.beginPath();
-    ctx.arc(g.x, g.y, g.size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // 8) BLAU (INSEL): Arkanes Leuchten / Orbs
-  for (const o of world.orbs) {
-    o.phase += 0.025 * dt;
-    o.x += (o.vx + Math.sin(o.phase) * 0.2) * dt;
-    o.y += o.vy * dt;
-    if (o.y < -8) { o.y = h + 8; o.x = Math.random() * w; }
-    if (o.x > w + 8) o.x = -8;
-    ctx.globalAlpha = 0.4 + 0.5 * Math.sin(o.phase * 1.4);
-    ctx.fillStyle = o.color;
-    ctx.shadowBlur = 10;
-    ctx.shadowColor = o.color;
-    ctx.beginPath();
-    ctx.arc(o.x, o.y, o.size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // 9) GRÜN (WALD): Glühwürmchen & treibende Blätter
-  for (const f of world.fireflies) {
-    f.phase += 0.035 * dt;
-    f.x += (f.vx + Math.sin(f.phase) * 0.55) * dt;
-    f.y += (f.vy + Math.cos(f.phase * 0.8) * 0.2) * dt;
-    if (f.y < -8) { f.y = h + 8; f.x = Math.random() * w; }
-    if (f.x < -8) f.x = w + 8;
-    if (f.x > w + 8) f.x = -8;
-    ctx.globalAlpha = 0.25 + 0.72 * (0.5 + 0.5 * Math.sin(f.phase * 1.8));
-    ctx.fillStyle = f.color;
-    ctx.shadowBlur = 10;
-    ctx.shadowColor = f.color;
-    ctx.beginPath();
-    ctx.arc(f.x, f.y, f.size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.shadowBlur = 0;
-
-  for (const lf of world.leaves) {
-    lf.phase += 0.02 * dt;
-    lf.rot += lf.rotSpeed * dt;
-    lf.y += lf.vy * dt;
-    lf.x += Math.sin(lf.phase) * 0.55 * dt;
-    if (lf.y > h + 12) { lf.y = -10; lf.x = Math.random() * w; }
     ctx.save();
-    ctx.translate(lf.x, lf.y);
-    ctx.rotate(lf.rot);
-    ctx.globalAlpha = 0.75;
-    ctx.fillStyle = lf.color;
+    ctx.globalCompositeOperation = 'lighter';
+    for (const wp of world.wisps) {
+      wp.phase += 0.03 * dt;
+      wp.y += wp.vy * dt;
+      wp.x += Math.sin(wp.phase) * 0.5 * dt;
+      if (wp.y < -12) { wp.y = h + 12; wp.x = Math.random() * w; }
+      const g = ctx.createRadialGradient(wp.x, wp.y, 0, wp.x, wp.y, wp.size * 5);
+      g.addColorStop(0, wp.color);
+      g.addColorStop(0.35, wp.color === '#34d399' ? 'rgba(52, 211, 153, 0.32)' : 'rgba(192, 132, 252, 0.32)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 0.45 + 0.45 * Math.sin(wp.phase * 1.5);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(wp.x, wp.y, wp.size * 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 8) ROT (GEBIRGE): Realistische Kometen-Feuerfunken (additiv) & glimmende Asche
+  if (has('R')) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const e of world.embers) {
+      e.phase += e.curl * dt;
+      const swayX = Math.sin(e.phase) * 1.25 + Math.cos(e.phase * 0.5) * 0.5;
+      const vxStep = (e.vx + swayX) * dt;
+      const vyStep = e.vy * dt;
+      e.x += vxStep;
+      e.y += vyStep;
+      if (e.y < -14) { e.y = h + 8; e.x = Math.random() * w; }
+      if (e.x < -14) e.x = w + 8;
+      if (e.x > w + 14) e.x = -8;
+
+      const flicker = 0.48 + 0.52 * Math.sin(e.phase * 2.8);
+      const tailX = e.x - vxStep * 4.2;
+      const tailY = e.y - vyStep * 4.2;
+
+      // Glühender Funkenschweif
+      const grad = ctx.createLinearGradient(e.x, e.y, tailX, tailY);
+      grad.addColorStop(0, e.hot ? `rgba(254, 249, 195, ${flicker})` : `rgba(251, 146, 60, ${flicker})`);
+      grad.addColorStop(0.45, `rgba(239, 68, 68, ${flicker * 0.65})`);
+      grad.addColorStop(1, 'rgba(185, 28, 28, 0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = e.size * 1.15;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(e.x, e.y);
+      ctx.lineTo(tailX, tailY);
+      ctx.stroke();
+
+      // Heißer Funken-Kern
+      ctx.fillStyle = e.hot ? '#ffffff' : '#fde047';
+      ctx.globalAlpha = flicker;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.size * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    for (const a of world.ashes) {
+      a.phase += 0.025 * dt;
+      a.rot += 0.03 * dt;
+      a.x += (a.vx + Math.sin(a.phase) * 0.45) * dt;
+      a.y += a.vy * dt;
+      if (a.y < -8) { a.y = h + 8; a.x = Math.random() * w; }
+      ctx.save();
+      ctx.translate(a.x, a.y);
+      ctx.rotate(a.rot);
+      ctx.globalAlpha = 0.38;
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(-a.size * 0.5, -a.size * 0.25, a.size, a.size * 0.5);
+      ctx.restore();
+    }
+  }
+
+  // 9) WEISS (EBENE): Weiches Gold-Bokeh & funkelnde 4-Zack-Lichtsterne
+  if (has('W')) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const g of world.goldDust) {
+      g.phase += 0.028 * dt;
+      g.y += g.vy * dt;
+      g.x += Math.sin(g.phase) * 0.28 * dt;
+      if (g.y < -12) { g.y = h + 10; g.x = Math.random() * w; }
+      const twinkle = 0.30 + 0.70 * Math.abs(Math.sin(g.phase));
+
+      if (g.bokeh) {
+        const bg = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, g.size);
+        bg.addColorStop(0, `rgba(254, 243, 199, ${twinkle * 0.30})`);
+        bg.addColorStop(0.7, `rgba(212, 168, 83, ${twinkle * 0.14})`);
+        bg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.arc(g.x, g.y, g.size, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (g.star) {
+        const arm = g.size * 3.1 * twinkle;
+        ctx.strokeStyle = `rgba(255, 251, 235, ${twinkle * 0.85})`;
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(g.x - arm, g.y); ctx.lineTo(g.x + arm, g.y);
+        ctx.moveTo(g.x, g.y - arm); ctx.lineTo(g.x, g.y + arm);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = twinkle;
+        ctx.beginPath();
+        ctx.arc(g.x, g.y, g.size * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.globalAlpha = twinkle * 0.85;
+        ctx.fillStyle = g.color;
+        ctx.beginPath();
+        ctx.arc(g.x, g.y, g.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // 10) BLAU (INSEL): Glänzende Luft-/Mana-Blasen & leuchtende Äther-Orbs
+  if (has('U')) {
+    for (const o of world.orbs) {
+      o.phase += 0.03 * dt;
+      o.x += (o.vx + Math.sin(o.phase) * 0.25) * dt;
+      o.y += o.vy * dt;
+      if (o.y < -10) { o.y = h + 10; o.x = Math.random() * w; }
+      if (o.x > w + 10) o.x = -10;
+      if (o.x < -10) o.x = w + 10;
+
+      if (o.isBubble) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.strokeStyle = '#bae6fd';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.arc(o.x, o.y, o.size, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(o.x - o.size * 0.3, o.y - o.size * 0.3, Math.max(0.6, o.size * 0.25), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const glow = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(o.phase * 1.5));
+        const g = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, o.size * 3.5);
+        g.addColorStop(0, `rgba(224, 242, 254, ${glow})`);
+        g.addColorStop(0.4, `rgba(56, 189, 248, ${glow * 0.45})`);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(o.x, o.y, o.size * 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  // 11) GRÜN (WALD): Organisch wandernde Glühwürmchen & 3D-taumelnde Blätter
+  if (has('G')) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const f of world.fireflies) {
+      f.phase += f.pulseSpeed * dt;
+      f.angle += Math.sin(f.phase * 0.9) * 0.055 * dt;
+      f.x += Math.cos(f.angle) * f.speed * dt;
+      f.y += (Math.sin(f.angle) * f.speed - 0.08) * dt;
+      if (f.y < -10) f.y = h + 10;
+      if (f.y > h + 10) f.y = -10;
+      if (f.x < -10) f.x = w + 10;
+      if (f.x > w + 10) f.x = -10;
+
+      const glow = 0.18 + 0.82 * Math.pow(0.5 + 0.5 * Math.sin(f.phase * 1.8), 1.6);
+      const rad = f.size * (3.2 + glow * 2.4);
+      const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, rad);
+      g.addColorStop(0, `rgba(255, 255, 240, ${glow})`);
+      g.addColorStop(0.32, f.color === '#d9f99d' ? `rgba(217, 249, 157, ${glow * 0.65})` : `rgba(74, 222, 128, ${glow * 0.55})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    for (const lf of world.leaves) {
+      lf.phase += 0.024 * dt;
+      lf.rot += lf.rotSpeed * dt;
+      lf.tumble += lf.tumbleSpeed * dt;
+      lf.y += lf.vy * dt;
+      lf.x += Math.sin(lf.phase) * 0.72 * dt;
+      if (lf.y > h + 16) { lf.y = -14; lf.x = Math.random() * w; }
+
+      const scaleY = 0.28 + 0.72 * Math.abs(Math.cos(lf.tumble));
+      ctx.save();
+      ctx.translate(lf.x, lf.y);
+      ctx.rotate(lf.rot);
+      ctx.scale(1, scaleY);
+      ctx.globalAlpha = 0.62;
+      ctx.fillStyle = lf.color;
+      ctx.beginPath();
+      ctx.moveTo(-lf.size, 0);
+      ctx.quadraticCurveTo(0, -lf.size * 0.7, lf.size, 0);
+      ctx.quadraticCurveTo(0, lf.size * 0.7, -lf.size, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(220, 252, 231, 0.55)';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(-lf.size * 0.85, 0);
+      ctx.lineTo(lf.size * 0.85, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 12) FARBLOS (ÖDNIS): Kristalline Splitter
+  for (const d of world.dust) {
+    d.phase += 0.024 * dt;
+    d.rot += d.rotSpeed * dt;
+    d.y += d.vy * dt;
+    if (d.y < -10) { d.y = h + 10; d.x = Math.random() * w; }
+    ctx.save();
+    ctx.translate(d.x, d.y);
+    ctx.rotate(d.rot);
+    ctx.globalAlpha = 0.28 + 0.45 * Math.abs(Math.sin(d.phase));
+    ctx.fillStyle = '#e2e8f0';
     ctx.beginPath();
-    ctx.ellipse(0, 0, lf.size, lf.size * 0.45, 0, 0, Math.PI * 2);
+    ctx.moveTo(0, -d.size);
+    ctx.lineTo(d.size * 0.55, 0);
+    ctx.lineTo(0, d.size);
+    ctx.lineTo(-d.size * 0.55, 0);
+    ctx.closePath();
     ctx.fill();
     ctx.restore();
   }
 
-  // 10) FARBLOS (ÖDNIS)
-  for (const d of world.dust) {
-    d.phase += 0.02 * dt;
-    d.y += d.vy * dt;
-    if (d.y < -6) { d.y = h + 6; d.x = Math.random() * w; }
-    ctx.globalAlpha = 0.25 + 0.4 * Math.abs(Math.sin(d.phase));
-    ctx.fillStyle = '#cbd5e1';
-    ctx.beginPath();
-    ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
-    ctx.fill();
+  // 13) INTERAKTIVE LEBENS-TAP-IMPULSE IM SPIELER-CANVAS
+  if (world.impulses && world.impulses.length > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = world.impulses.length - 1; i >= 0; i--) {
+      const imp = world.impulses[i];
+      imp.x += imp.vx * dt;
+      imp.y += imp.vy * dt;
+      imp.vx *= 0.96;
+      imp.vy *= 0.96;
+      imp.life -= imp.decay * dt;
+      if (imp.life <= 0) { world.impulses.splice(i, 1); continue; }
+      const g = ctx.createRadialGradient(imp.x, imp.y, 0, imp.x, imp.y, imp.size * 3);
+      g.addColorStop(0, imp.color);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = Math.max(0, imp.life);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(imp.x, imp.y, imp.size * 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
-  // 11) Würfel-Burst-Partikel (Nat 20 / Nat 1)
+  // 14) WÜRFEL-BURST-PARTIKEL (Nat 20 / Nat 1)
   if (includeBurst && diceBurstParticles.length > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     for (let i = diceBurstParticles.length - 1; i >= 0; i--) {
       const b = diceBurstParticles[i];
       b.x += b.vx * dt;
@@ -662,23 +1103,45 @@ function drawManaWorld(ctx, world, dt, includeBurst = false) {
       }
       ctx.globalAlpha = Math.max(0, b.life);
       ctx.fillStyle = b.color;
-      ctx.shadowBlur = 10;
-      ctx.shadowColor = b.color;
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.size * b.life, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   }
 
-  ctx.shadowBlur = 0;
   ctx.globalAlpha = 1;
 }
 
-function triggerDiceBurst(color = '#f0cf85', count = 32) {
+function triggerPlayerLifeImpulse(idx, delta) {
+  const world = canvasWorlds.get(`player-${idx}`);
+  if (!world) return;
+  const originX = delta > 0 ? world.width * 0.78 : world.width * 0.22;
+  const originY = world.height * 0.5;
+  const color = delta > 0 ? '#6ee7b7' : '#f87171';
+  const count = Math.abs(delta) >= 5 ? 16 : 9;
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 1.2 + Math.random() * 3.2;
+    world.impulses.push({
+      x: originX + (Math.random() - 0.5) * 28,
+      y: originY + (Math.random() - 0.5) * 44,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      size: 2.0 + Math.random() * 2.6,
+      life: 0.9,
+      decay: 0.032 + Math.random() * 0.02,
+      color
+    });
+  }
+}
+
+function triggerDiceBurst(color = '#f0cf85', count = 36) {
   const canvas = document.getElementById('tabletop-fx-canvas');
   if (!canvas) return;
-  const cx = canvas.width / 2;
-  const cy = canvas.height * 0.44;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cx = (canvas.width / dpr) / 2;
+  const cy = (canvas.height / dpr) * 0.44;
   for (let i = 0; i < count; i++) {
     const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.3;
     const speed = 2.0 + Math.random() * 4.8;
@@ -687,7 +1150,7 @@ function triggerDiceBurst(color = '#f0cf85', count = 32) {
       y: cy,
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed - 0.9,
-      size: 2.2 + Math.random() * 3.2,
+      size: 2.4 + Math.random() * 3.4,
       life: 1,
       decay: 0.017 + Math.random() * 0.015,
       color
@@ -701,13 +1164,17 @@ function syncAndDrawCanvas(canvas, key, colors, dt, includeBurst = false) {
   if (!ctx) return;
 
   const rect = canvas.parentElement?.getBoundingClientRect();
-  const w = Math.max(160, Math.round(rect?.width || canvas.width || 320));
-  const h = Math.max(160, Math.round(rect?.height || canvas.height || 240));
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
+  const w = Math.max(160, Math.round(rect?.width || 320));
+  const h = Math.max(160, Math.round(rect?.height || 240));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const targetW = Math.round(w * dpr);
+  const targetH = Math.round(h * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
     canvasWorlds.delete(key);
   }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   if (!tabletopState.fxEnabled && !includeBurst) {
     ctx.clearRect(0, 0, w, h);
@@ -722,10 +1189,13 @@ function syncAndDrawCanvas(canvas, key, colors, dt, includeBurst = false) {
   }
 
   if (!tabletopState.fxEnabled && includeBurst) {
-    // Nur Burst-Partikel zeichnen, Grund-FX ruht
     ctx.clearRect(0, 0, w, h);
     if (diceBurstParticles.length > 0) {
-      const emptyWorld = { ...world, colors: [], smoke: [], bubbles: [], pops: [], embers: [], rays: [], goldDust: [], orbs: [], fireflies: [], leaves: [], dust: [] };
+      const emptyWorld = {
+        ...world, colors: [], smoke: [], bubbles: [], pops: [], splashes: [], wisps: [],
+        cracks: [], embers: [], ashes: [], rays: [], goldDust: [], caustics: [], orbs: [], runes: [],
+        canopyRays: [], fireflies: [], leaves: [], dust: [], impulses: []
+      };
       drawManaWorld(ctx, emptyWorld, dt, true);
     }
     return;
@@ -828,16 +1298,45 @@ function openTabletop(initialMode = 'life') {
   startTabletopFxLoop();
 }
 
+function toggleTabletopFullscreen() {
+  tabletopState.fullscreen = !tabletopState.fullscreen;
+  tabletopState.fullscreenMenuOpen = false;
+  if (tabletopState.fullscreen) {
+    tabletopState.mode = 'life';
+    try {
+      if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } catch (_) {}
+  } else {
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch (_) {}
+  }
+  renderTabletop();
+}
+
+function toggleFullscreenHub() {
+  tabletopState.fullscreenMenuOpen = !tabletopState.fullscreenMenuOpen;
+  renderTabletop();
+}
+
 function closeTabletop() {
   const modal = document.getElementById('tabletop-overlay');
   closeTabletopPlayerModal();
   tabletopState.open = false;
-  if (diceAnimRafId) {
-    cancelAnimationFrame(diceAnimRafId);
-    diceAnimRafId = null;
-  }
+  tabletopState.fullscreen = false;
+  tabletopState.fullscreenMenuOpen = false;
+  if (typeof Dice3D !== 'undefined') Dice3D.detach();
   tabletopState.diceRolling = false;
   stopTabletopFxLoop();
+  try {
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  } catch (_) {}
   if (wakeLockSentinel) {
     wakeLockSentinel.release().catch(() => {});
     wakeLockSentinel = null;
@@ -850,12 +1349,11 @@ function closeTabletop() {
 }
 
 function setTabletopMode(mode) {
-  if (diceAnimRafId) {
-    cancelAnimationFrame(diceAnimRafId);
-    diceAnimRafId = null;
-  }
+  if (typeof Dice3D !== 'undefined') Dice3D.detach();
   tabletopState.diceRolling = false;
+  tabletopState.fullscreenMenuOpen = false;
   tabletopState.mode = mode === 'dice' ? 'dice' : 'life';
+  if (tabletopState.mode === 'dice') tabletopState.fullscreen = false;
   renderTabletop();
 }
 
@@ -867,6 +1365,7 @@ function toggleTabletopFx() {
 function setTabletopPlayerCount(count) {
   tabletopState.playerCount = [1, 2, 4].includes(count) ? count : 2;
   tabletopState.expandedPlayerExtras = null;
+  tabletopState.fullscreenMenuOpen = false;
   renderTabletop();
 }
 
@@ -880,12 +1379,58 @@ function adjustPlayerLife(idx, delta) {
   if (!p) return;
   p.life += delta;
   p.delta += delta;
+
+  // Subtiles Audio-Feedback, Haptik & Canvas-Impuls ohne DOM-Neuaufbau (0 Flackern!)
+  playLifeTick(delta);
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try { navigator.vibrate(8); } catch (_) {}
+  }
+  triggerPlayerLifeImpulse(idx, delta);
+
+  const valEl = document.getElementById(`tt-life-val-${idx}`);
+  const deltaEl = document.getElementById(`tt-life-delta-${idx}`);
+  const cardEl = document.getElementById(`tt-player-card-${idx}`);
+  const flashEl = document.getElementById(`tt-life-flash-${idx}`);
+
+  if (valEl) {
+    valEl.textContent = String(p.life);
+    const dangerLife = p.life <= 10;
+    valEl.classList.toggle('text-red-400', dangerLife);
+    valEl.classList.toggle('text-white', !dangerLife);
+    valEl.classList.remove('is-pop');
+    void valEl.offsetWidth;
+    valEl.classList.add('is-pop');
+    setTimeout(() => valEl.classList.remove('is-pop'), 150);
+  }
+  if (cardEl && !tabletopState.fullscreen) {
+    cardEl.classList.toggle('border-red-500/55', p.life <= 10);
+    cardEl.classList.toggle('border-white/15', p.life > 10);
+  }
+  if (deltaEl) {
+    deltaEl.textContent = p.delta > 0 ? `+${p.delta}` : p.delta < 0 ? `${p.delta}` : '';
+    deltaEl.className = `h-5 text-sm font-bold tabular-nums transition-opacity ${
+      p.delta > 0 ? 'text-emerald-300 opacity-100' : p.delta < 0 ? 'text-red-300 opacity-100' : 'opacity-0'
+    }`;
+  }
+  if (flashEl) {
+    flashEl.classList.remove('flash-minus', 'flash-plus');
+    void flashEl.offsetWidth;
+    flashEl.classList.add(delta < 0 ? 'flash-minus' : 'flash-plus');
+    clearTimeout(playerFlashTimers[idx]);
+    playerFlashTimers[idx] = setTimeout(() => {
+      flashEl.classList.remove('flash-minus', 'flash-plus');
+    }, 220);
+  }
+
   clearTimeout(playerDeltaTimers[idx]);
   playerDeltaTimers[idx] = setTimeout(() => {
     p.delta = 0;
-    if (tabletopState.open && tabletopState.mode === 'life') renderTabletop();
+    const dEl = document.getElementById(`tt-life-delta-${idx}`);
+    if (dEl) {
+      dEl.textContent = '';
+      dEl.className = 'h-5 text-sm font-bold tabular-nums opacity-0';
+    }
   }, 1500);
-  renderTabletop();
 }
 
 function adjustPlayerCounter(idx, field, delta) {
@@ -1069,74 +1614,85 @@ function renderTabletopPlayerModal() {
 }
 
 // ==========================================
-// 3D-WÜRFEL MIT ECHTER BOUNCE-PHYSIK & WEB-AUDIO-SOUND
+// ECHTER 3D-WÜRFEL (ICOSAHEDRON W20, W6, DICKE MÜNZE) + BOUNCE-PHYSIK & SOUND
 // ==========================================
-let diceAnimRafId = null;
+function getDiceRimHex() {
+  const cols = getDiceStageColors();
+  if (cols && cols.length > 0 && MANA_LAND_META[cols[0]]) {
+    return MANA_LAND_META[cols[0]].hex;
+  }
+  return '#d4a853';
+}
 
 function setDiceType(type) {
   if (!['d20', 'd6', 'coin'].includes(type)) return;
-  if (diceAnimRafId) { cancelAnimationFrame(diceAnimRafId); diceAnimRafId = null; }
   tabletopState.diceRolling = false;
   tabletopState.diceType = type;
   tabletopState.highRollResults = null;
+  if (typeof Dice3D !== 'undefined') {
+    Dice3D.setMode(type, type === 'coin' ? tabletopState.coinResult : tabletopState.diceValue);
+    Dice3D.setRimColor(getDiceRimHex());
+  }
   renderTabletop();
 }
 
-function getD6RotationForFace(face) {
-  const baseMap = {
-    1: { x: 0, y: 0 },
-    2: { x: -90, y: 0 },
-    3: { x: 0, y: -90 },
-    4: { x: 0, y: 90 },
-    5: { x: 90, y: 0 },
-    6: { x: 180, y: 0 }
-  };
-  const target = baseMap[face] || baseMap[1];
-  const spinsX = (Math.floor(tabletopState.d6Rot.x / 360) + 2 + Math.floor(Math.random() * 2)) * 360;
-  const spinsY = (Math.floor(tabletopState.d6Rot.y / 360) + 2 + Math.floor(Math.random() * 2)) * 360;
-  return { x: spinsX + target.x, y: spinsY + target.y };
-}
+function updateDiceStatusDom() {
+  const statusEl = document.getElementById('df-dice-status');
+  const histEl = document.getElementById('df-dice-history');
+  const highEl = document.getElementById('df-dice-highroll');
+  const isCrit = tabletopState.diceType === 'd20' && tabletopState.diceValue === 20 && !tabletopState.diceRolling;
+  const isFail = tabletopState.diceType === 'd20' && tabletopState.diceValue === 1 && !tabletopState.diceRolling;
 
-function computeBounceArc(p) {
-  // Realistische 3-Bogen-Sprungkurve (Wurf hoch -> Aufprall 1 -> Abprall -> Aufprall 2 -> Ausrollen)
-  if (p < 0.48) {
-    const u = p / 0.48;
-    return Math.sin(u * Math.PI) * 58;
-  }
-  if (p < 0.78) {
-    const u = (p - 0.48) / 0.30;
-    return Math.sin(u * Math.PI) * 24;
-  }
-  const u = (p - 0.78) / 0.22;
-  return Math.sin(u * Math.PI) * 8;
-}
-
-function runPhysicsDiceAnimation({ duration, onFrame, onBounce1, onBounce2, onDone }) {
-  if (diceAnimRafId) cancelAnimationFrame(diceAnimRafId);
-  const start = performance.now ? performance.now() : Date.now();
-  let hit1 = false;
-  let hit2 = false;
-
-  const frame = (now) => {
-    const elapsed = (now || Date.now()) - start;
-    const p = Math.min(1, elapsed / duration);
-    const ease = 1 - Math.pow(1 - p, 3);
-    const liftY = computeBounceArc(p);
-
-    if (!hit1 && p >= 0.48) { hit1 = true; if (onBounce1) onBounce1(); }
-    if (!hit2 && p >= 0.78) { hit2 = true; if (onBounce2) onBounce2(); }
-
-    onFrame(p, ease, liftY);
-
-    if (p < 1 && tabletopState.open && tabletopState.mode === 'dice') {
-      diceAnimRafId = requestAnimationFrame(frame);
+  if (statusEl) {
+    statusEl.className = `text-xs font-semibold text-center ${
+      isCrit ? 'text-gold-300' : isFail ? 'text-red-300' : 'text-zinc-300'
+    }`;
+    if (tabletopState.diceRolling) {
+      statusEl.textContent = tabletopState.diceType === 'coin' ? 'Wirft 3D-Münze…' : 'Würfel rollt in 3D…';
+    } else if (isCrit) {
+      statusEl.textContent = 'Natural 20! · Tippen zum Würfeln oder mit Finger drehen';
+    } else if (isFail) {
+      statusEl.textContent = 'Kritische 1! · Tippen zum Würfeln oder mit Finger drehen';
+    } else if (tabletopState.diceType === 'coin') {
+      statusEl.textContent = `Ergebnis: ${tabletopState.coinResult} · Tippen zum Werfen oder drehen`;
     } else {
-      diceAnimRafId = null;
-      if (onDone) onDone();
+      statusEl.textContent = `Ergebnis: ${tabletopState.diceValue} · Tippen zum Würfeln oder mit Finger drehen`;
     }
-  };
+  }
 
-  diceAnimRafId = requestAnimationFrame(frame);
+  if (histEl) {
+    histEl.innerHTML = tabletopState.diceHistory.map(h => `
+      <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+        h.special === 'crit'
+          ? 'bg-gold-400/15 border-gold-400/35 text-gold-300'
+          : h.special === 'fail'
+            ? 'bg-red-500/15 border-red-500/35 text-red-300'
+            : 'bg-black/45 border-white/10 text-zinc-300'
+      }">${h.label}: ${escapeHtml(h.value)}</span>
+    `).join('');
+  }
+
+  if (highEl) {
+    highEl.innerHTML = tabletopState.highRollResults ? `
+      <div class="rounded-xl bg-black/55 border border-gold-400/35 p-3 space-y-2">
+        <p class="text-[11px] font-bold text-gold-300 text-center">
+          Startspieler: ${escapeHtml(tabletopState.highRollResults.rolls[tabletopState.highRollResults.winnerIdx].name)} beginnt!
+        </p>
+        <div class="grid grid-cols-2 gap-1.5">
+          ${tabletopState.highRollResults.rolls.map((r, i) => `
+            <div class="rounded-lg px-2.5 py-1.5 flex items-center justify-between text-xs border ${
+              i === tabletopState.highRollResults.winnerIdx
+                ? 'bg-gold-400/15 border-gold-400/45 text-gold-200 font-bold'
+                : 'bg-black/40 border-white/10 text-zinc-300'
+            }">
+              <span>${escapeHtml(r.name)}</span>
+              <span class="tabular-nums">${r.roll}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : '';
+  }
 }
 
 function rollTabletopDice() {
@@ -1144,143 +1700,72 @@ function rollTabletopDice() {
   tabletopState.diceRolling = true;
   tabletopState.highRollResults = null;
 
-  // AudioContext beim User-Tap sofort entsperren
+  // AudioContext beim User-Tap sofort entsperren (wichtig für iOS Safari)
   getAudioContext();
 
-  if (tabletopState.diceType === 'd20') {
-    const rolled = 1 + Math.floor(Math.random() * 20);
-    tabletopState.diceValue = rolled;
-    tabletopState.d20SpinCount += 1;
-    renderTabletop();
-
+  const mode = tabletopState.diceType;
+  let targetValue;
+  if (mode === 'd20') {
+    targetValue = 1 + Math.floor(Math.random() * 20);
+    tabletopState.diceValue = targetValue;
     playDiceClack(0.55, 1.25);
-    const dirX = Math.random() < 0.5 ? 1 : -1;
-    const startRotY = (tabletopState.d20SpinCount - 1) * 720;
-    const endRotY = startRotY + 720;
-    const driftX = (Math.random() - 0.5) * 34;
-
-    runPhysicsDiceAnimation({
-      duration: 920,
-      onBounce1: () => playDiceClack(0.95, 1.0),
-      onBounce2: () => playDiceClack(0.45, 0.9),
-      onFrame: (p, ease, liftY) => {
-        const el = document.getElementById('df-d20-el');
-        const numEl = document.getElementById('df-d20-num');
-        const shadowEl = document.getElementById('df-dice-shadow');
-        const rotY = startRotY + (endRotY - startRotY) * ease;
-        const rotX = Math.sin(p * Math.PI * 3) * 38 * (1 - p) + 8;
-        const rotZ = dirX * Math.sin(p * Math.PI * 2) * 26 * (1 - p);
-        const tx = Math.sin(p * Math.PI) * driftX;
-        const sc = 1 + (liftY / 280);
-        if (el) {
-          el.style.transform = `translate3d(${tx.toFixed(1)}px, ${(-liftY).toFixed(1)}px, 0) scale(${sc.toFixed(3)}) rotateX(${rotX.toFixed(1)}deg) rotateY(${rotY.toFixed(1)}deg) rotateZ(${rotZ.toFixed(1)}deg)`;
-        }
-        if (numEl && p < 0.85) {
-          numEl.textContent = String(1 + Math.floor(Math.random() * 20));
-        } else if (numEl) {
-          numEl.textContent = String(rolled);
-        }
-        if (shadowEl) {
-          const sScale = Math.max(0.55, 1 - liftY / 115);
-          shadowEl.style.transform = `translateX(${tx.toFixed(1)}px) scale(${sScale.toFixed(2)})`;
-          shadowEl.style.opacity = String(Math.max(0.25, 0.9 - liftY / 90).toFixed(2));
-        }
-      },
-      onDone: () => {
-        playDiceClack(0.25, 0.85);
-        tabletopState.diceRolling = false;
-        tabletopState.diceHistory.unshift({ label: 'W20', value: String(rolled), special: rolled === 20 ? 'crit' : rolled === 1 ? 'fail' : '' });
-        tabletopState.diceHistory = tabletopState.diceHistory.slice(0, 6);
-        if (rolled === 20) {
-          triggerDiceBurst('#f0cf85', 42);
-          playCritChime();
-        } else if (rolled === 1) {
-          triggerDiceBurst('#ef4444', 24);
-          playFailThud();
-        }
-        renderTabletop();
-      }
-    });
-  } else if (tabletopState.diceType === 'd6') {
-    const rolled = 1 + Math.floor(Math.random() * 6);
-    const startRot = { ...tabletopState.d6Rot };
-    const endRot = getD6RotationForFace(rolled);
-    tabletopState.diceValue = rolled;
-    tabletopState.d6Rot = endRot;
-    renderTabletop();
-
+  } else if (mode === 'd6') {
+    targetValue = 1 + Math.floor(Math.random() * 6);
+    tabletopState.diceValue = targetValue;
     playDiceClack(0.6, 1.2);
-    const driftX = (Math.random() - 0.5) * 40;
+  } else {
+    targetValue = Math.random() < 0.5 ? 'Kopf' : 'Zahl';
+    tabletopState.coinResult = targetValue;
+    playCoinRing();
+  }
 
-    runPhysicsDiceAnimation({
-      duration: 980,
-      onBounce1: () => playDiceClack(1.0, 1.0),
-      onBounce2: () => playDiceClack(0.5, 0.92),
-      onFrame: (p, ease, liftY) => {
-        const cubeEl = document.getElementById('df-d6-el');
-        const shadowEl = document.getElementById('df-dice-shadow');
-        const rx = startRot.x + (endRot.x - startRot.x) * ease;
-        const ry = startRot.y + (endRot.y - startRot.y) * ease;
-        const rz = Math.sin(p * Math.PI * 2) * 28 * (1 - p);
-        const tx = Math.sin(p * Math.PI) * driftX;
-        const sc = 1 + (liftY / 260);
-        if (cubeEl) {
-          cubeEl.style.transform = `translate3d(${tx.toFixed(1)}px, ${(-liftY).toFixed(1)}px, 0) scale(${sc.toFixed(3)}) rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg) rotateZ(${rz.toFixed(1)}deg)`;
-        }
-        if (shadowEl) {
-          const sScale = Math.max(0.55, 1 - liftY / 110);
-          shadowEl.style.transform = `translateX(${tx.toFixed(1)}px) scale(${sScale.toFixed(2)})`;
-          shadowEl.style.opacity = String(Math.max(0.25, 0.9 - liftY / 90).toFixed(2));
-        }
-      },
-      onDone: () => {
-        playDiceClack(0.28, 0.88);
-        tabletopState.diceRolling = false;
-        tabletopState.diceHistory.unshift({ label: 'W6', value: String(rolled), special: rolled === 6 ? 'crit' : '' });
-        tabletopState.diceHistory = tabletopState.diceHistory.slice(0, 6);
-        if (rolled === 6) {
-          triggerDiceBurst('#f0cf85', 24);
-          playCritChime();
-        }
-        renderTabletop();
+  updateDiceStatusDom();
+
+  const finishRoll = () => {
+    tabletopState.diceRolling = false;
+    if (mode === 'd20') {
+      playDiceClack(0.25, 0.85);
+      const spec = targetValue === 20 ? 'crit' : targetValue === 1 ? 'fail' : '';
+      tabletopState.diceHistory.unshift({ label: 'W20', value: String(targetValue), special: spec });
+      if (typeof Dice3D !== 'undefined') Dice3D.setHighlight(spec);
+      if (targetValue === 20) {
+        triggerDiceBurst('#f0cf85', 44);
+        playCritChime();
+      } else if (targetValue === 1) {
+        triggerDiceBurst('#ef4444', 26);
+        playFailThud();
       }
+    } else if (mode === 'd6') {
+      playDiceClack(0.28, 0.88);
+      const spec = targetValue === 6 ? 'crit' : '';
+      tabletopState.diceHistory.unshift({ label: 'W6', value: String(targetValue), special: spec });
+      if (typeof Dice3D !== 'undefined') Dice3D.setHighlight(spec);
+      if (targetValue === 6) {
+        triggerDiceBurst('#f0cf85', 26);
+        playCritChime();
+      }
+    } else {
+      const spec = targetValue === 'Kopf' ? 'crit' : '';
+      tabletopState.diceHistory.unshift({ label: 'Münze', value: targetValue, special: spec });
+      if (typeof Dice3D !== 'undefined') Dice3D.setHighlight(spec);
+      triggerDiceBurst('#d4a853', 20);
+    }
+    tabletopState.diceHistory = tabletopState.diceHistory.slice(0, 6);
+    updateDiceStatusDom();
+  };
+
+  if (typeof Dice3D !== 'undefined') {
+    Dice3D.setRimColor(getDiceRimHex());
+    Dice3D.startRoll({
+      mode,
+      targetValue,
+      duration: mode === 'coin' ? 920 : 1080,
+      onBounce1: () => playDiceClack(mode === 'coin' ? 0.45 : 0.95, mode === 'coin' ? 1.5 : 1.0),
+      onBounce2: () => playDiceClack(mode === 'coin' ? 0.22 : 0.48, mode === 'coin' ? 1.4 : 0.9),
+      onDone: finishRoll
     });
   } else {
-    const isHeads = Math.random() < 0.5;
-    const prevDeg = tabletopState.coinSpinCount * 1080 + (tabletopState.coinResult === 'Zahl' ? 180 : 0);
-    tabletopState.coinResult = isHeads ? 'Kopf' : 'Zahl';
-    tabletopState.coinSpinCount += 1;
-    const targetDeg = tabletopState.coinSpinCount * 1080 + (isHeads ? 0 : 180);
-    renderTabletop();
-
-    playCoinRing();
-
-    runPhysicsDiceAnimation({
-      duration: 860,
-      onBounce1: () => playDiceClack(0.45, 1.5),
-      onBounce2: () => playDiceClack(0.22, 1.4),
-      onFrame: (p, ease, liftY) => {
-        const coinEl = document.getElementById('df-coin-el');
-        const shadowEl = document.getElementById('df-dice-shadow');
-        const ry = prevDeg + (targetDeg - prevDeg) * ease;
-        const rx = Math.sin(p * Math.PI) * 24;
-        if (coinEl) {
-          coinEl.style.transform = `translate3d(0, ${(-liftY * 1.15).toFixed(1)}px, 0) rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg)`;
-        }
-        if (shadowEl) {
-          const sScale = Math.max(0.45, 1 - liftY / 95);
-          shadowEl.style.transform = `scale(${sScale.toFixed(2)})`;
-          shadowEl.style.opacity = String(Math.max(0.2, 0.88 - liftY / 85).toFixed(2));
-        }
-      },
-      onDone: () => {
-        tabletopState.diceRolling = false;
-        tabletopState.diceHistory.unshift({ label: 'Münze', value: tabletopState.coinResult, special: isHeads ? 'crit' : '' });
-        tabletopState.diceHistory = tabletopState.diceHistory.slice(0, 6);
-        triggerDiceBurst('#d4a853', 18);
-        renderTabletop();
-      }
-    });
+    finishRoll();
   }
 }
 
@@ -1309,19 +1794,37 @@ function rollPodStartPlayer() {
   tabletopState.highRollResults = { rolls, winnerIdx };
   triggerDiceBurst('#f0cf85', 28);
   setTimeout(() => playCritChime(), 160);
-  renderTabletop();
+  updateDiceStatusDom();
 }
 
 // ==========================================
-// SPIELTISCH RENDERN
+// SPIELTISCH RENDERN (INKL. EDGE-TO-EDGE VOLLBILD & ECHTEM 3D-WÜRFEL)
 // ==========================================
 function renderTabletop() {
   const overlay = document.getElementById('tabletop-overlay');
   if (!overlay || !tabletopState.open) return;
 
+  const isFs = tabletopState.fullscreen && tabletopState.mode === 'life';
+  const innerEl = document.getElementById('tabletop-inner');
+  const headerEl = document.getElementById('tabletop-header');
+  const modeBarEl = document.getElementById('tabletop-mode-bar');
+  const content = document.getElementById('tabletop-content');
+
+  if (innerEl) {
+    innerEl.className = isFs
+      ? 'relative z-10 flex flex-col h-full w-full max-w-none p-0 gap-0'
+      : 'relative z-10 flex flex-col h-full max-w-3xl w-full mx-auto px-3.5 pt-safe pb-safe-nav gap-2.5';
+  }
+  if (headerEl) headerEl.classList.toggle('hidden', isFs);
+  if (modeBarEl) modeBarEl.classList.toggle('hidden', isFs);
+  if (content) {
+    content.className = isFs
+      ? 'relative flex-1 flex flex-col overflow-hidden h-full w-full'
+      : 'flex-1 flex flex-col gap-2.5 overflow-y-auto pb-2';
+  }
+
   const p0 = tabletopState.players[0];
 
-  // Globaler Hintergrund (primär für 3D-Würfel-Bühne)
   const artEl = document.getElementById('tabletop-bg-art');
   const auraEl = document.getElementById('tabletop-bg-aura');
   const subtitleEl = document.getElementById('tabletop-commander-label');
@@ -1337,12 +1840,17 @@ function renderTabletop() {
   if (subtitleEl) {
     const themeLabel = DICE_STAGE_THEMES.find(t => t.key === tabletopState.diceStageTheme)?.label || 'Commander';
     subtitleEl.textContent = tabletopState.mode === 'dice'
-      ? `3D-Würfelbühne · ${isCommanderTheme ? `${p0.name} (${getColorComboLabel(p0.colors)})` : themeLabel}`
-      : 'Tippe auf die Mana-Farben pro Spieler für eigene Land-Effekte';
+      ? `Echter 3D-Würfel · ${isCommanderTheme ? `${p0.name} (${getColorComboLabel(p0.colors)})` : themeLabel}`
+      : 'Tippe auf die Mana-Farben pro Spieler für realistische Land-Effekte';
   }
 
   document.getElementById('tt-mode-life-btn')?.classList.toggle('active', tabletopState.mode === 'life');
   document.getElementById('tt-mode-dice-btn')?.classList.toggle('active', tabletopState.mode === 'dice');
+
+  const fsBtn = document.getElementById('tt-fs-btn');
+  if (fsBtn) {
+    fsBtn.classList.toggle('hidden', tabletopState.mode !== 'life');
+  }
 
   const fxBtn = document.getElementById('tt-fx-btn');
   if (fxBtn) {
@@ -1361,19 +1869,19 @@ function renderTabletop() {
         ? 'bg-gold-400/20 border-gold-400/45 text-gold-300'
         : 'bg-black/45 border-white/15 text-zinc-300'
     }`;
-    wakeBtn.textContent = tabletopState.wakeLockEnabled ? 'Wach: An' : 'Wachhalten';
+    wakeBtn.textContent = tabletopState.wakeLockEnabled ? 'Wach: An' : 'Wach';
   }
 
-  const content = document.getElementById('tabletop-content');
   if (!content) return;
 
   if (tabletopState.mode === 'life') {
+    if (typeof Dice3D !== 'undefined') Dice3D.detach();
     const count = tabletopState.playerCount;
     const gridClass = count === 1
-      ? 'grid-cols-1'
+      ? 'grid-cols-1 grid-rows-1'
       : count === 2
-        ? 'grid-cols-1 sm:grid-cols-2'
-        : 'grid-cols-2';
+        ? (isFs ? 'grid-cols-1 grid-rows-2 sm:grid-cols-2 sm:grid-rows-1' : 'grid-cols-1 sm:grid-cols-2')
+        : 'grid-cols-2 grid-rows-2';
 
     const playersHtml = tabletopState.players.slice(0, count).map((p, idx) => {
       const shouldRotate = tabletopState.flipTop && ((count === 2 && idx === 0) || (count === 4 && idx < 2));
@@ -1385,79 +1893,87 @@ function renderTabletop() {
       const manaBg = buildPlayerManaBackground(p.colors);
       const landSummary = getColorComboLabel(p.colors);
 
+      const tapVariant = isFs ? (count === 4 ? 'is-compact' : 'is-fullscreen') : (count === 4 ? 'is-compact' : '');
+      const lifeSizeClass = isFs
+        ? (count === 1 ? 'text-[116px] sm:text-[138px]' : count === 2 ? 'text-[92px] sm:text-[112px]' : 'text-[66px] sm:text-[78px]')
+        : (count === 1 ? 'text-8xl' : count === 4 ? 'text-5xl' : 'text-7xl');
+
       return `
-        <div class="relative rounded-2xl bg-obsidian-950 border ${dangerLife ? 'border-red-500/55' : 'border-white/15'} flex flex-col justify-between overflow-hidden isolate min-h-[210px] ${count === 1 ? 'min-h-[380px]' : ''} ${shouldRotate ? 'rotate-180' : ''}">
-          <!-- Pro-Spieler Commander-Artwork + Mana-Farb-Atmosphäre + eigenes Live-Partikel-Canvas! -->
-          ${safeImg ? `<div class="absolute inset-[-18px] bg-cover bg-center pointer-events-none" style="background-image: url('${safeImg}'); filter: blur(22px) brightness(0.32) saturate(1.25); z-index: -4;"></div>` : ''}
+        <div id="tt-player-card-${idx}" class="relative ${isFs ? 'rounded-none border-0 h-full min-h-0' : `rounded-2xl border ${dangerLife ? 'border-red-500/55' : 'border-white/15'} min-h-[225px] ${count === 1 ? 'min-h-[410px]' : ''}`} bg-obsidian-950 flex flex-col justify-between overflow-hidden isolate ${shouldRotate ? 'rotate-180' : ''}">
+          <!-- Pro-Spieler Commander-Artwork + Mana-Farb-Atmosphäre + HiDPI Shader-Canvas -->
+          ${safeImg ? `<div class="absolute inset-[-18px] bg-cover bg-center pointer-events-none" style="background-image: url('${safeImg}'); filter: blur(22px) brightness(0.30) saturate(1.25); z-index: -4;"></div>` : ''}
           <div class="absolute inset-0 pointer-events-none" style="background: ${manaBg}; z-index: -3;"></div>
           <canvas id="tt-player-canvas-${idx}" class="absolute inset-0 w-full h-full pointer-events-none" style="z-index: -2;"></canvas>
-          <div class="absolute inset-0 pointer-events-none" style="background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0.08) 0%, rgba(8,9,13,0.62) 100%); z-index: -1;"></div>
+          <div class="absolute inset-0 pointer-events-none" style="background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0.06) 0%, rgba(6,8,12,0.58) 100%); z-index: -1;"></div>
 
-          <!-- Tap-Zonen links (-1) / rechts (+1) -->
-          <div class="absolute inset-0 grid grid-cols-2 z-0">
-            <button onclick="adjustPlayerLife(${idx}, -1)" aria-label="Minus 1 Leben" class="active:bg-red-500/15 transition"></button>
-            <button onclick="adjustPlayerLife(${idx}, 1)" aria-label="Plus 1 Leben" class="active:bg-emerald-500/15 transition"></button>
+          <!-- Instant Tap-Flash Overlay -->
+          <div id="tt-life-flash-${idx}" class="df-life-flash z-0"></div>
+
+          <!-- RIESIGE 50/50 Tap-Hälften links (−1) & rechts (+1) mit klaren großen Glyphen -->
+          <div class="absolute inset-0 grid grid-cols-2 z-[1]">
+            <button onclick="adjustPlayerLife(${idx}, -1)" aria-label="Minus 1 Leben" class="df-life-tap-half is-minus ${tapVariant}">
+              <span class="df-life-glyph">−</span>
+            </button>
+            <button onclick="adjustPlayerLife(${idx}, 1)" aria-label="Plus 1 Leben" class="df-life-tap-half is-plus ${tapVariant}">
+              <span class="df-life-glyph">+</span>
+            </button>
           </div>
 
           <!-- Header: Spielername + antippbare Mana-Farben/Commander-Konfig + Extras -->
-          <div class="relative z-10 flex items-center justify-between gap-1.5 px-3 pt-2.5 pointer-events-none">
-            <button onclick="openTabletopPlayerModal(${idx})" class="pointer-events-auto flex items-center gap-1.5 px-2 py-1 rounded-lg bg-black/50 backdrop-blur-md border border-white/15 hover:border-gold-400/50 active:scale-95 transition min-w-0 max-w-[66%]">
+          <div class="relative z-10 flex items-center justify-between gap-1.5 ${isFs ? 'px-4 pt-safe' : 'px-3 pt-2.5'} pointer-events-none">
+            <button onclick="openTabletopPlayerModal(${idx})" class="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/50 backdrop-blur-md border border-white/15 hover:border-gold-400/50 active:scale-95 transition min-w-0 max-w-[66%]">
               <span class="flex items-center gap-0.5 shrink-0">${renderIdentityPips(p.colors)}</span>
-              <span class="text-[11px] font-semibold text-zinc-100 truncate">${escapeHtml(p.name)}</span>
+              <span class="text-xs font-semibold text-zinc-100 truncate">${escapeHtml(p.name)}</span>
             </button>
-            <button onclick="togglePlayerExtras(${idx})" class="pointer-events-auto px-2 py-1 rounded-lg bg-black/50 backdrop-blur-md border border-white/12 text-[10px] font-semibold text-zinc-200 active:scale-95 shrink-0">
+            <button onclick="togglePlayerExtras(${idx})" class="pointer-events-auto px-2.5 py-1.5 rounded-xl bg-black/50 backdrop-blur-md border border-white/12 text-[11px] font-semibold text-zinc-200 active:scale-95 shrink-0">
               ${p.cmdDmg > 0 || p.poison > 0 || p.tax > 0 ? `CMD ${p.cmdDmg} · G ${p.poison}` : 'Details ▾'}
             </button>
           </div>
 
-          <!-- Zentrale Lebenspunkte -->
-          <div class="relative z-10 flex items-center justify-between px-3 py-1 pointer-events-none">
-            <button onclick="adjustPlayerLife(${idx}, -5)" class="pointer-events-auto px-2.5 py-2 rounded-xl bg-black/50 backdrop-blur-sm border border-white/12 text-xs font-bold text-zinc-200 active:scale-90">−5</button>
-            <div class="text-center">
-              <div class="${count === 1 ? 'text-7xl' : count === 4 ? 'text-5xl' : 'text-6xl'} font-extrabold tabular-nums tracking-tight ${dangerLife ? 'text-red-400' : 'text-white'} drop-shadow-[0_3px_14px_rgba(0,0,0,0.85)]">
-                ${p.life}
-              </div>
-              <div class="h-4 text-xs font-bold tabular-nums ${p.delta > 0 ? 'text-emerald-300' : p.delta < 0 ? 'text-red-300' : 'opacity-0'}">
-                ${p.delta > 0 ? `+${p.delta}` : p.delta < 0 ? `${p.delta}` : '0'}
-              </div>
+          <!-- Zentrale riesige Lebenspunkte (klickdurchlässig auf die großen -/+ Hälften!) -->
+          <div class="relative z-10 flex flex-col items-center justify-center pointer-events-none my-auto py-2">
+            <div id="tt-life-val-${idx}" class="df-life-total ${lifeSizeClass} font-extrabold ${dangerLife ? 'text-red-400' : 'text-white'}">
+              ${p.life}
             </div>
-            <button onclick="adjustPlayerLife(${idx}, 5)" class="pointer-events-auto px-2.5 py-2 rounded-xl bg-black/50 backdrop-blur-sm border border-white/12 text-xs font-bold text-zinc-200 active:scale-90">+5</button>
+            <div id="tt-life-delta-${idx}" class="h-5 text-sm font-bold tabular-nums mt-1 ${p.delta > 0 ? 'text-emerald-300 opacity-100' : p.delta < 0 ? 'text-red-300 opacity-100' : 'opacity-0'}">
+              ${p.delta > 0 ? `+${p.delta}` : p.delta < 0 ? `${p.delta}` : ''}
+            </div>
           </div>
 
-          <!-- Footer / Extras -->
-          <div class="relative z-10 px-3 pb-2.5">
+          <!-- Footer: saubere -5 / +5 Schnell-Pills & Land-Label (oder CMD/Gift/Tax Extras) -->
+          <div class="relative z-10 ${isFs ? 'px-4 pb-4' : 'px-3 pb-2.5'} pointer-events-none">
             ${isExpanded ? `
-              <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-white/12 text-center">
-                <div class="rounded-lg bg-black/60 backdrop-blur-sm border ${dangerCmd ? 'border-amber-400/50' : 'border-white/10'} p-1.5 space-y-1">
+              <div class="pointer-events-auto grid grid-cols-3 gap-1.5 pt-2 border-t border-white/12 text-center">
+                <div class="rounded-lg bg-black/65 backdrop-blur-sm border ${dangerCmd ? 'border-amber-400/50' : 'border-white/10'} p-1.5 space-y-1">
                   <p class="text-[9px] uppercase tracking-wider text-zinc-400">CMD-Dmg</p>
                   <div class="flex items-center justify-between gap-1">
-                    <button onclick="adjustPlayerCounter(${idx}, 'cmdDmg', -1)" class="w-5 h-5 rounded bg-white/10 text-xs font-bold">−</button>
+                    <button onclick="adjustPlayerCounter(${idx}, 'cmdDmg', -1)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">−</button>
                     <span class="text-xs font-bold tabular-nums ${dangerCmd ? 'text-amber-300' : 'text-zinc-100'}">${p.cmdDmg}</span>
-                    <button onclick="adjustPlayerCounter(${idx}, 'cmdDmg', 1)" class="w-5 h-5 rounded bg-white/10 text-xs font-bold">+</button>
+                    <button onclick="adjustPlayerCounter(${idx}, 'cmdDmg', 1)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">+</button>
                   </div>
                 </div>
-                <div class="rounded-lg bg-black/60 backdrop-blur-sm border ${dangerPoison ? 'border-emerald-400/50' : 'border-white/10'} p-1.5 space-y-1">
+                <div class="rounded-lg bg-black/65 backdrop-blur-sm border ${dangerPoison ? 'border-emerald-400/50' : 'border-white/10'} p-1.5 space-y-1">
                   <p class="text-[9px] uppercase tracking-wider text-zinc-400">Gift</p>
                   <div class="flex items-center justify-between gap-1">
-                    <button onclick="adjustPlayerCounter(${idx}, 'poison', -1)" class="w-5 h-5 rounded bg-white/10 text-xs font-bold">−</button>
+                    <button onclick="adjustPlayerCounter(${idx}, 'poison', -1)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">−</button>
                     <span class="text-xs font-bold tabular-nums ${dangerPoison ? 'text-emerald-300' : 'text-zinc-100'}">${p.poison}</span>
-                    <button onclick="adjustPlayerCounter(${idx}, 'poison', 1)" class="w-5 h-5 rounded bg-white/10 text-xs font-bold">+</button>
+                    <button onclick="adjustPlayerCounter(${idx}, 'poison', 1)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">+</button>
                   </div>
                 </div>
-                <div class="rounded-lg bg-black/60 backdrop-blur-sm border border-white/10 p-1.5 space-y-1">
+                <div class="rounded-lg bg-black/65 backdrop-blur-sm border border-white/10 p-1.5 space-y-1">
                   <p class="text-[9px] uppercase tracking-wider text-zinc-400">Tax</p>
                   <div class="flex items-center justify-between gap-1">
-                    <button onclick="adjustPlayerCounter(${idx}, 'tax', -2)" class="w-5 h-5 rounded bg-white/10 text-xs font-bold">−</button>
+                    <button onclick="adjustPlayerCounter(${idx}, 'tax', -2)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">−</button>
                     <span class="text-xs font-bold tabular-nums text-gold-300">+${p.tax}</span>
-                    <button onclick="adjustPlayerCounter(${idx}, 'tax', 2)" class="w-5 h-5 rounded bg-white/10 text-xs font-bold">+</button>
+                    <button onclick="adjustPlayerCounter(${idx}, 'tax', 2)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">+</button>
                   </div>
                 </div>
               </div>
             ` : `
-              <div class="flex items-center justify-between text-[10px] text-zinc-300/70 pointer-events-none">
-                <span>−1</span>
-                <span class="truncate px-2 text-zinc-200/75 font-medium">${escapeHtml(landSummary)}</span>
-                <span>+1</span>
+              <div class="flex items-center justify-between gap-2">
+                <button onclick="adjustPlayerLife(${idx}, -5)" class="pointer-events-auto px-3 py-1.5 rounded-xl bg-black/48 backdrop-blur-md border border-white/14 text-xs font-bold text-zinc-200 active:scale-90 transition">−5</button>
+                <span class="truncate px-2 text-[11px] text-zinc-200/75 font-medium">${escapeHtml(landSummary)}</span>
+                <button onclick="adjustPlayerLife(${idx}, 5)" class="pointer-events-auto px-3 py-1.5 rounded-xl bg-black/48 backdrop-blur-md border border-white/14 text-xs font-bold text-zinc-200 active:scale-90 transition">+5</button>
               </div>
             `}
           </div>
@@ -1465,168 +1981,78 @@ function renderTabletop() {
       `;
     }).join('');
 
-    content.innerHTML = `
-      <div class="flex items-center justify-between gap-2 flex-wrap">
-        <div class="flex items-center gap-1">
-          ${[1, 2, 4].map(n => `
-            <button onclick="setTabletopPlayerCount(${n})" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
-              count === n ? 'bg-zinc-100 border-zinc-100 text-obsidian-950' : 'bg-black/45 border-white/15 text-zinc-300'
-            }">${n === 1 ? 'Solo' : `${n} Spieler`}</button>
-          `).join('')}
-        </div>
-        <div class="flex items-center gap-1.5">
-          ${count > 1 ? `
-            <button onclick="toggleTabletopFlip()" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
-              tabletopState.flipTop ? 'bg-gold-400/20 border-gold-400/40 text-gold-300' : 'bg-black/45 border-white/15 text-zinc-300'
-            }">↻ Gegenüber</button>
-          ` : ''}
-          <button onclick="resetTabletopGame()" class="px-2.5 py-1 rounded-lg bg-black/45 border border-white/15 text-[11px] font-semibold text-zinc-200 active:scale-95">Reset 40</button>
-        </div>
-      </div>
-
-      <div class="grid ${gridClass} gap-2.5 flex-1">
-        ${playersHtml}
-      </div>
-    `;
-  } else {
-    // 3D-WÜRFEL & MÜNZWURF ANSICHT (nutzt live die Mana-Land-Effekte von Spieler 1 – per Tap änderbar!)
-    const isCrit = tabletopState.diceType === 'd20' && tabletopState.diceValue === 20 && !tabletopState.diceRolling;
-    const isFail = tabletopState.diceType === 'd20' && tabletopState.diceValue === 1 && !tabletopState.diceRolling;
-
-    let diceStageHtml = '';
-    if (tabletopState.diceType === 'd20') {
-      const spinAngle = tabletopState.d20SpinCount * 720;
-      const strokeCol = isCrit ? '#fde047' : isFail ? '#f87171' : '#d4a853';
-      diceStageHtml = `
-        <button onclick="rollTabletopDice()" class="df-dice-arena df-d20-wrap group focus:outline-none">
-          <div id="df-d20-el" class="df-d20-crystal ${isCrit ? 'is-crit' : ''} ${isFail ? 'is-fail' : ''}" style="transform: rotateY(${spinAngle}deg) rotateX(8deg);">
-            <!-- Hintere 3D-Tiefe-Ebene -->
-            <svg class="df-d20-layer-back w-40 h-40" viewBox="0 0 200 200">
-              <polygon points="100,10 178,55 178,145 100,190 22,145 22,55" fill="#090a0f" stroke="${strokeCol}" stroke-opacity="0.45" stroke-width="5" stroke-linejoin="round"/>
-            </svg>
-            <!-- Vordere Facetten-Ebene -->
-            <svg class="df-d20-layer-front w-40 h-40" viewBox="0 0 200 200">
-              <defs>
-                <linearGradient id="d20grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#2e3447"/>
-                  <stop offset="48%" stop-color="#141722"/>
-                  <stop offset="100%" stop-color="#090a0f"/>
-                </linearGradient>
-              </defs>
-              <polygon points="100,10 178,55 178,145 100,190 22,145 22,55" fill="url(#d20grad)" stroke="${strokeCol}" stroke-width="3.5" stroke-linejoin="round"/>
-              <polygon points="100,44 150,132 50,132" fill="rgba(212,168,83,0.12)" stroke="${strokeCol}" stroke-width="2" stroke-linejoin="round"/>
-              <line x1="100" y1="10" x2="100" y2="44" stroke="rgba(212,168,83,0.6)" stroke-width="1.8"/>
-              <line x1="178" y1="55" x2="100" y2="44" stroke="rgba(212,168,83,0.45)" stroke-width="1.5"/>
-              <line x1="22" y1="55" x2="100" y2="44" stroke="rgba(212,168,83,0.45)" stroke-width="1.5"/>
-              <line x1="178" y1="55" x2="150" y2="132" stroke="rgba(212,168,83,0.45)" stroke-width="1.5"/>
-              <line x1="22" y1="55" x2="50" y2="132" stroke="rgba(212,168,83,0.45)" stroke-width="1.5"/>
-              <line x1="178" y1="145" x2="150" y2="132" stroke="rgba(212,168,83,0.5)" stroke-width="1.5"/>
-              <line x1="22" y1="145" x2="50" y2="132" stroke="rgba(212,168,83,0.5)" stroke-width="1.5"/>
-              <line x1="100" y1="190" x2="150" y2="132" stroke="rgba(212,168,83,0.6)" stroke-width="1.8"/>
-              <line x1="100" y1="190" x2="50" y2="132" stroke="rgba(212,168,83,0.6)" stroke-width="1.8"/>
-            </svg>
-            <span id="df-d20-num" class="df-d20-number ${isCrit ? 'text-gold-300' : isFail ? 'text-red-400' : 'text-white'}">${tabletopState.diceValue}</span>
-          </div>
-          <div id="df-dice-shadow" class="df-dice-shadow"></div>
-          <p class="text-[11px] font-medium ${isCrit ? 'text-gold-300' : isFail ? 'text-red-300' : 'text-zinc-300'} mt-2">
-            ${isCrit ? 'Natural 20!' : isFail ? 'Kritische 1!' : 'Zum Würfeln auf den W20 tippen'}
-          </p>
-        </button>
-      `;
-    } else if (tabletopState.diceType === 'd6') {
-      const pipLayouts = {
-        1: [5], 2: [1, 9], 3: [1, 5, 9],
-        4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9]
-      };
-      const renderFace = (n, cls) => {
-        const active = new Set(pipLayouts[n]);
-        const dots = Array.from({ length: 9 }, (_, i) =>
-          `<span class="df-pip ${active.has(i + 1) ? 'opacity-100' : 'opacity-0'}"></span>`
-        ).join('');
-        return `<div class="df-cube-face ${cls}">${dots}</div>`;
-      };
-      diceStageHtml = `
-        <button onclick="rollTabletopDice()" class="df-dice-arena focus:outline-none">
-          <div class="df-cube-scene">
-            <div id="df-d6-el" class="df-cube" style="transform: rotateX(${tabletopState.d6Rot.x}deg) rotateY(${tabletopState.d6Rot.y}deg);">
-              ${renderFace(1, 'face-1')}
-              ${renderFace(2, 'face-2')}
-              ${renderFace(3, 'face-3')}
-              ${renderFace(4, 'face-4')}
-              ${renderFace(5, 'face-5')}
-              ${renderFace(6, 'face-6')}
+    if (isFs) {
+      // Edge-to-Edge Vollbild mit zentralem schwebenden DeckForge Hub-Orb
+      const hubPos = count === 1 ? 'bottom-6 left-1/2 -translate-x-1/2' : 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2';
+      const hubMenuHtml = tabletopState.fullscreenMenuOpen ? `
+        <div class="fixed inset-0 z-30 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4" onclick="if(event.target===this) toggleFullscreenHub()">
+          <div class="w-full max-w-xs rounded-2xl bg-obsidian-900/95 border border-gold-400/35 p-4 space-y-3 shadow-2xl">
+            <div class="flex items-center justify-between">
+              <p class="text-xs font-bold text-gold-300 uppercase tracking-wider">Spieltisch-Menü</p>
+              <button onclick="toggleFullscreenHub()" class="w-7 h-7 rounded-lg bg-white/10 text-zinc-200 text-xs">✕</button>
             </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              ${[1, 2, 4].map(n => `
+                <button onclick="setTabletopPlayerCount(${n})" class="py-2 rounded-xl border text-xs font-semibold ${
+                  count === n ? 'bg-zinc-100 border-zinc-100 text-obsidian-950' : 'bg-black/45 border-white/12 text-zinc-200'
+                }">${n === 1 ? 'Solo' : `${n} Sp.`}</button>
+              `).join('')}
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="resetTabletopGame(); toggleFullscreenHub();" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-100 active:scale-95">Reset 40</button>
+              <button onclick="setTabletopMode('dice')" class="py-2 rounded-xl bg-gold-400/18 border border-gold-400/45 text-xs font-semibold text-gold-200 active:scale-95">3D-Würfel</button>
+              <button onclick="toggleTabletopFlip()" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-200 active:scale-95">↻ Gegenüber: ${tabletopState.flipTop ? 'An' : 'Aus'}</button>
+              <button onclick="toggleTabletopFx()" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-200 active:scale-95">FX: ${tabletopState.fxEnabled ? 'An' : 'Aus'}</button>
+              <button onclick="toggleTabletopSound()" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-200 active:scale-95">Ton: ${tabletopState.soundEnabled ? 'An' : 'Aus'}</button>
+              <button onclick="toggleTabletopWakeLock()" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-200 active:scale-95">Wach: ${tabletopState.wakeLockEnabled ? 'An' : 'Aus'}</button>
+            </div>
+            <button onclick="toggleTabletopFullscreen()" class="w-full py-2.5 rounded-xl bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-[0.99]">
+              Vollbild beenden
+            </button>
           </div>
-          <div id="df-dice-shadow" class="df-dice-shadow"></div>
-          <p class="text-[11px] font-medium text-zinc-300 mt-2">
-            ${tabletopState.diceRolling ? 'Würfelt…' : `Ergebnis: ${tabletopState.diceValue} · Tippen zum Würfeln`}
-          </p>
+        </div>
+      ` : '';
+
+      content.innerHTML = `
+        <div class="grid ${gridClass} gap-[2px] bg-black/90 flex-1 h-full w-full">
+          ${playersHtml}
+        </div>
+        <button onclick="toggleFullscreenHub()" aria-label="Spieltisch-Menü" class="df-fs-orb absolute ${hubPos} z-20">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L3.5 7v10L12 22l8.5-5V7L12 2z"/>
+            <circle cx="12" cy="12" r="2.6" fill="currentColor"/>
+          </svg>
         </button>
+        ${hubMenuHtml}
       `;
     } else {
-      const spinDeg = tabletopState.coinSpinCount * 1080 + (tabletopState.coinResult === 'Zahl' ? 180 : 0);
-      diceStageHtml = `
-        <button onclick="rollTabletopDice()" class="df-dice-arena focus:outline-none">
-          <div class="df-coin-scene">
-            <div id="df-coin-el" class="df-coin" style="transform: rotateY(${spinDeg}deg);">
-              <div class="df-coin-side df-coin-heads">
-                <svg class="w-12 h-12 text-gold-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <path d="M12 2L3.5 7v10L12 22l8.5-5V7L12 2z"/>
-                  <circle cx="12" cy="12" r="3" fill="currentColor"/>
-                </svg>
-                <span class="text-[10px] font-bold uppercase tracking-widest text-gold-300 mt-1">Kopf</span>
-              </div>
-              <div class="df-coin-side df-coin-tails">
-                <svg class="w-12 h-12 text-zinc-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <circle cx="12" cy="12" r="8"/>
-                  <path d="M12 7v10M7 12h10"/>
-                </svg>
-                <span class="text-[10px] font-bold uppercase tracking-widest text-zinc-300 mt-1">Zahl</span>
-              </div>
-            </div>
+      content.innerHTML = `
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center gap-1">
+            ${[1, 2, 4].map(n => `
+              <button onclick="setTabletopPlayerCount(${n})" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                count === n ? 'bg-zinc-100 border-zinc-100 text-obsidian-950' : 'bg-black/45 border-white/15 text-zinc-300'
+              }">${n === 1 ? 'Solo' : `${n} Spieler`}</button>
+            `).join('')}
           </div>
-          <div id="df-dice-shadow" class="df-dice-shadow"></div>
-          <p class="text-[11px] font-medium text-zinc-300 mt-2">
-            ${tabletopState.diceRolling ? 'Wirft Münze…' : `Ergebnis: ${tabletopState.coinResult} · Tippen zum Werfen`}
-          </p>
-        </button>
+          <div class="flex items-center gap-1.5">
+            ${count > 1 ? `
+              <button onclick="toggleTabletopFlip()" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                tabletopState.flipTop ? 'bg-gold-400/20 border-gold-400/40 text-gold-300' : 'bg-black/45 border-white/15 text-zinc-300'
+              }">↻ Gegenüber</button>
+            ` : ''}
+            <button onclick="resetTabletopGame()" class="px-2.5 py-1 rounded-lg bg-black/45 border border-white/15 text-[11px] font-semibold text-zinc-200 active:scale-95">Reset 40</button>
+            <button onclick="toggleTabletopFullscreen()" class="px-2.5 py-1 rounded-lg bg-gold-400/20 border border-gold-400/45 text-[11px] font-semibold text-gold-200 active:scale-95">⛶ Vollbild</button>
+          </div>
+        </div>
+
+        <div class="grid ${gridClass} gap-2.5 flex-1">
+          ${playersHtml}
+        </div>
       `;
     }
-
-    const highRollHtml = tabletopState.highRollResults ? `
-      <div class="rounded-xl bg-black/55 border border-gold-400/35 p-3 space-y-2">
-        <p class="text-[11px] font-bold text-gold-300 text-center">
-          Startspieler: ${escapeHtml(tabletopState.highRollResults.rolls[tabletopState.highRollResults.winnerIdx].name)} beginnt!
-        </p>
-        <div class="grid grid-cols-2 gap-1.5">
-          ${tabletopState.highRollResults.rolls.map((r, i) => `
-            <div class="rounded-lg px-2.5 py-1.5 flex items-center justify-between text-xs border ${
-              i === tabletopState.highRollResults.winnerIdx
-                ? 'bg-gold-400/15 border-gold-400/45 text-gold-200 font-bold'
-                : 'bg-black/40 border-white/10 text-zinc-300'
-            }">
-              <span>${escapeHtml(r.name)}</span>
-              <span class="tabular-nums">${r.roll}</span>
-            </div>
-          `).join('')}
-        </div>
-      </div>
-    ` : '';
-
-    const historyHtml = tabletopState.diceHistory.length > 0 ? `
-      <div class="flex items-center justify-center flex-wrap gap-1.5">
-        ${tabletopState.diceHistory.map(h => `
-          <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
-            h.special === 'crit'
-              ? 'bg-gold-400/15 border-gold-400/35 text-gold-300'
-              : h.special === 'fail'
-                ? 'bg-red-500/15 border-red-500/35 text-red-300'
-                : 'bg-black/45 border-white/10 text-zinc-300'
-          }">${h.label}: ${escapeHtml(h.value)}</span>
-        `).join('')}
-      </div>
-    ` : '';
-
+  } else {
+    // ECHTER 3D-WÜRFEL & MÜNZE (HiDPI 3D-Mesh Renderer mit Finger-Drehen & Bounce-Physik)
     const stageThemeBarHtml = `
       <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
         ${DICE_STAGE_THEMES.map(t => `
@@ -1643,9 +2069,9 @@ function renderTabletop() {
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-1.5">
           ${[
-            { key: 'd20', label: 'W20' },
+            { key: 'd20', label: '3D-W20' },
             { key: 'd6', label: '3D-W6' },
-            { key: 'coin', label: 'Münze' }
+            { key: 'coin', label: '3D-Münze' }
           ].map(d => `
             <button onclick="setDiceType('${d.key}')" class="px-3 py-1.5 rounded-lg border text-xs font-semibold transition active:scale-95 ${
               tabletopState.diceType === d.key ? 'bg-zinc-100 border-zinc-100 text-obsidian-950' : 'bg-black/45 border-white/15 text-zinc-300'
@@ -1663,21 +2089,30 @@ function renderTabletop() {
 
       ${stageThemeBarHtml}
 
-      <div class="flex-1 flex flex-col items-center justify-center min-h-[250px]">
-        ${diceStageHtml}
+      <div class="flex-1 flex flex-col items-center justify-center min-h-[260px] gap-2">
+        <canvas id="df-dice3d-canvas" class="w-full max-w-[340px] h-[250px] sm:h-[280px] touch-none cursor-grab active:cursor-grabbing"></canvas>
+        <p id="df-dice-status" class="text-xs font-semibold text-zinc-300 text-center"></p>
       </div>
 
-      ${highRollHtml}
-      ${historyHtml}
+      <div id="df-dice-highroll"></div>
+      <div id="df-dice-history" class="flex items-center justify-center flex-wrap gap-1.5"></div>
 
       <div class="flex gap-2">
         <button onclick="rollTabletopDice()" class="flex-1 py-3 rounded-xl bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-[0.99] transition shadow-lg">
-          ${tabletopState.diceType === 'coin' ? 'Münze werfen' : 'Würfeln'}
+          ${tabletopState.diceType === 'coin' ? 'Münze werfen' : '3D-Würfel werfen'}
         </button>
         <button onclick="rollPodStartPlayer()" class="px-3.5 py-3 rounded-xl bg-black/55 border border-gold-400/35 text-gold-300 text-xs font-semibold active:scale-95 transition">
           Wer fängt an?
         </button>
       </div>
     `;
+
+    updateDiceStatusDom();
+    const diceCanvas = document.getElementById('df-dice3d-canvas');
+    if (diceCanvas && typeof Dice3D !== 'undefined') {
+      Dice3D.setMode(tabletopState.diceType, tabletopState.diceType === 'coin' ? tabletopState.coinResult : tabletopState.diceValue);
+      Dice3D.setRimColor(getDiceRimHex());
+      Dice3D.attach(diceCanvas, () => rollTabletopDice());
+    }
   }
 }

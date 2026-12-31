@@ -2,7 +2,7 @@
 // Holt online immer sofort die neueste Version (ideal nach git push)
 // und fällt offline sauber auf den Cache zurück. data.json & Scryfall bleiben immer live.
 
-const CACHE_NAME = 'deckforge-shell-v2';
+const CACHE_NAME = 'deckforge-shell-v3';
 const APP_SHELL = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const APP_SHELL = [
   './js/engine.js',
   './js/storage.js',
   './js/scryfall.js',
+  './js/dice3d.js',
   './js/tabletop.js',
   './js/app.js',
   './manifest.webmanifest',

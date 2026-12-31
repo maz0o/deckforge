@@ -152,8 +152,12 @@ function detectTribalCare(card) {
 }
 
 // ==========================================
-// UMFASSENDE ROLLEN- & MECHANIK-ANALYSE
 // ==========================================
+// UMFASSENDE ROLLEN- & MECHANIK-ANALYSE (MEMOISIERT FÜR 60-FPS-UI)
+// ==========================================
+const _profileCache = new WeakMap();
+const _synergyCache = new Map();
+
 function analyzeCardProfile(card) {
   if (!card) {
     return {
@@ -185,6 +189,16 @@ function analyzeCardProfile(card) {
       isFetchLand: false
     };
   }
+
+  const fp = `${card.name || ''}|${card.type_line || ''}|${card.oracle_text || ''}|${card.cmc || 0}`;
+  const cached = _profileCache.get(card);
+  if (cached && cached.fp === fp) return cached.result;
+  const result = _analyzeCardProfileUncached(card);
+  _profileCache.set(card, { fp, result });
+  return result;
+}
+
+function _analyzeCardProfileUncached(card) {
 
   const name = (card.name || '').toLowerCase();
   const type = (card.type_line || '').toLowerCase();
@@ -501,13 +515,24 @@ function detectCardTags(card) {
 }
 
 // ==========================================
-// AUSGETÜFTELTE SYNERGIE-BEWERTUNG
+// AUSGETÜFTELTE SYNERGIE-BEWERTUNG (MEMOISIERT PRO COMMANDER+KARTE)
 // ==========================================
 function getSynergyInfo(card, commander) {
   if (!card || !commander || card.id === commander.id) {
     return { score: 0, rawScore: 0, isLegal: true, kind: 'none', reason: '', explanation: '', sharedTags: [] };
   }
 
+  const cacheKey = `${commander.id}|${card.id}|${(card.color_identity || []).join('')}|${(commander.color_identity || []).join('')}|${(card.oracle_text || '').length}|${(commander.oracle_text || '').length}`;
+  const hit = _synergyCache.get(cacheKey);
+  if (hit) return hit;
+
+  const result = _getSynergyInfoUncached(card, commander);
+  if (_synergyCache.size > 12000) _synergyCache.clear();
+  _synergyCache.set(cacheKey, result);
+  return result;
+}
+
+function _getSynergyInfoUncached(card, commander) {
   // STRIKTE FARBIDENTITÄT-PRÜFUNG ZUERST
   if (!isColorSubset(card.color_identity, commander.color_identity)) {
     return { score: 0, rawScore: 0, isLegal: false, kind: 'illegal', reason: '', explanation: '', sharedTags: [] };

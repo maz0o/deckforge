@@ -454,3 +454,132 @@ html, body {
   background: radial-gradient(circle at 35% 30%, #242a3a, #10121a 75%);
   transform: rotateY(180deg);
 }
+
+/* ==========================================
+   SPIELTISCH: VOLLBILD LIFE COUNTER & GROSSE +/- ZONEN
+   ========================================== */
+.df-life-tap-half {
+  position: relative;
+  display: flex;
+  align-items: center;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.14s ease;
+}
+.df-life-tap-half.is-minus {
+  justify-content: flex-start;
+  padding-left: clamp(14px, 4.5vw, 34px);
+}
+.df-life-tap-half.is-plus {
+  justify-content: flex-end;
+  padding-right: clamp(14px, 4.5vw, 34px);
+}
+.df-life-tap-half.is-minus:active {
+  background: radial-gradient(circle at 22% 50%, rgba(239, 68, 68, 0.28) 0%, transparent 72%);
+}
+.df-life-tap-half.is-plus:active {
+  background: radial-gradient(circle at 78% 50%, rgba(52, 211, 153, 0.26) 0%, transparent 72%);
+}
+
+.df-life-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 9999px;
+  background: rgba(8, 10, 16, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 32px;
+  font-weight: 300;
+  line-height: 1;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.14s ease, border-color 0.14s ease;
+  pointer-events: none;
+}
+.df-life-tap-half.is-fullscreen .df-life-glyph {
+  width: 64px;
+  height: 64px;
+  font-size: 42px;
+  background: rgba(8, 10, 16, 0.38);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.df-life-tap-half.is-compact .df-life-glyph {
+  width: 44px;
+  height: 44px;
+  font-size: 28px;
+}
+.df-life-tap-half:active .df-life-glyph {
+  transform: scale(0.88);
+}
+.df-life-tap-half.is-minus:active .df-life-glyph {
+  background: rgba(239, 68, 68, 0.32);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+}
+.df-life-tap-half.is-plus:active .df-life-glyph {
+  background: rgba(16, 185, 129, 0.30);
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #d1fae5;
+}
+
+.df-life-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s ease-out;
+}
+.df-life-flash.flash-minus {
+  background: radial-gradient(circle at 20% 50%, rgba(239, 68, 68, 0.38) 0%, transparent 65%);
+  opacity: 1;
+}
+.df-life-flash.flash-plus {
+  background: radial-gradient(circle at 80% 50%, rgba(52, 211, 153, 0.34) 0%, transparent 65%);
+  opacity: 1;
+}
+
+.df-life-total {
+  font-variant-numeric: tabular-nums;
+  line-height: 0.94;
+  letter-spacing: -0.03em;
+  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.92), 0 2px 6px rgba(0, 0, 0, 0.85);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s ease;
+}
+.df-life-total.is-pop {
+  transform: scale(1.07);
+}
+
+.df-fs-orb {
+  width: 48px;
+  height: 48px;
+  border-radius: 9999px;
+  background: rgba(10, 12, 18, 0.86);
+  border: 1.5px solid rgba(212, 168, 83, 0.65);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.78), 0 0 18px rgba(212, 168, 83, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #f0cf85;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+.df-fs-orb:active {
+  transform: scale(0.92);
+}
+
+/* Performance: Skip layout/paint für Karten außerhalb des Viewports */
+.df-list-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+}
+.df-grid-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px;
+}
