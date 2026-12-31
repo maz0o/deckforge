@@ -156,6 +156,7 @@ let activeDeckSubTab = 'cards';
 let activeAnalysisSubTab = 'doctor';
 let deckGuideOpen = false;
 let currentModalCardId = null;
+let deckViewMode = 'auto'; // 'auto' | 'grid' | 'detail'
 
 function showToast(text, icon = '') {
   const toast = document.getElementById('toast');
@@ -176,7 +177,11 @@ let activeTabId = 'collection';
 const dirtyViews = new Set();
 
 function switchTab(tabId) {
+  const wasSameTab = activeTabId === tabId;
   activeTabId = tabId;
+  if (tabId === 'deck' && wasSameTab && resolveDeckViewMode() === 'detail' && state.decks.length > 1) {
+    deckViewMode = 'grid';
+  }
   document.querySelectorAll('.view-section').forEach(s => s.classList.remove('active'));
   const target = document.getElementById(`tab-${tabId}`);
   if (target) target.classList.add('active');
@@ -271,10 +276,21 @@ function renderIdentityPips(colors) {
   return colors.map(c => `<span class="mana-pip pip-${c}">${c}</span>`).join('');
 }
 
-// O(1) Karten-Index statt linearer Array-Suche
+// O(1) Karten-Index statt linearer Array-Suche + WeakMap-Suchindex (kein JSON-Ballast)
 let _cardIndexRef = null;
 let _cardIndexLen = -1;
 let _cardIndexMap = new Map();
+const _cardSearchHayCache = new WeakMap();
+
+function getCardSearchHay(card) {
+  if (!card) return '';
+  let hay = _cardSearchHayCache.get(card);
+  if (hay === undefined) {
+    hay = `${card.name || ''} ${card.type_line || ''} ${card.oracle_text || ''}`.toLowerCase();
+    _cardSearchHayCache.set(card, hay);
+  }
+  return hay;
+}
 
 function invalidateCardIndex() {
   _cardIndexRef = null;
@@ -373,26 +389,62 @@ function getDeckCount(deck = getActiveDeck()) {
   return commanderBonus + sum;
 }
 
+function getDeckTargetSize(deck = getActiveDeck()) {
+  if (!deck) return 100;
+  if (deck.commanderId) return 100;
+  const count = getDeckCount(deck);
+  if (/quick\s*60|\b60\b|duell/i.test(deck.name || '') || (count >= 40 && count <= 64)) return 60;
+  return 100;
+}
+
+function resolveDeckViewMode() {
+  if (deckViewMode === 'grid') return 'grid';
+  if (deckViewMode === 'detail') return 'detail';
+  return state.decks.length > 1 ? 'grid' : 'detail';
+}
+
 function updateHeader() {
   const totalCards = state.collection.reduce((a, c) => a + (c.quantity || 1), 0);
   document.getElementById('header-subtitle').textContent = `${totalCards} Karten · ${state.decks.length} Deck${state.decks.length === 1 ? '' : 's'}`;
-  const deckCount = getDeckCount();
-  document.getElementById('header-deck-count').textContent = `${deckCount} / 100`;
+  const activeDeck = getActiveDeck();
+  const deckCount = getDeckCount(activeDeck);
+  const targetSize = getDeckTargetSize(activeDeck);
+  document.getElementById('header-deck-count').textContent = `${deckCount} / ${targetSize}`;
   const dot = document.getElementById('header-deck-dot');
-  dot.className = 'w-1.5 h-1.5 rounded-full ' + (deckCount === 100 ? 'bg-emerald-400' : deckCount > 0 ? 'bg-gold-400' : 'bg-zinc-600');
+  dot.className = 'w-1.5 h-1.5 rounded-full ' + (deckCount === targetSize ? 'bg-emerald-400' : deckCount > 0 ? 'bg-gold-400' : 'bg-zinc-600');
 }
 
 // ==========================================
-// MULTI-DECK MANAGEMENT
+// MULTI-DECK MANAGEMENT (GRID HUB + DETAIL)
 // ==========================================
-function selectDeck(deckId) {
-  if (!state.decks.some(d => d.id === deckId)) return;
-  state.activeDeckId = deckId;
-  simLibrary = [];
-  simHand = [];
-  saveState({ touchData: false });
+function showDeckHub() {
+  deckViewMode = 'grid';
+  document.getElementById('deck-actions-menu')?.classList.add('hidden');
+  document.getElementById('deck-rename-bar')?.classList.add('hidden');
+  renderDeck();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function openDeckDetail(deckId) {
+  if (deckId && state.decks.some(d => d.id === deckId)) {
+    state.activeDeckId = deckId;
+    simLibrary = [];
+    simHand = [];
+    saveState({ touchData: false });
+  }
+  deckViewMode = 'detail';
+  document.getElementById('deck-actions-menu')?.classList.add('hidden');
   document.getElementById('deck-rename-bar')?.classList.add('hidden');
   renderAllViews();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function toggleDeckActionsMenu() {
+  document.getElementById('deck-actions-menu')?.classList.toggle('hidden');
+}
+
+function selectDeck(deckId) {
+  openDeckDetail(deckId);
 }
 
 function createNewDeck(customName = null) {
@@ -400,6 +452,7 @@ function createNewDeck(customName = null) {
   const fresh = createEmptyDeck(customName || `Neues Deck ${nextNum}`);
   state.decks.push(fresh);
   state.activeDeckId = fresh.id;
+  deckViewMode = 'detail';
   simLibrary = [];
   simHand = [];
   saveState({ touchData: true, touchActiveDeck: true });
@@ -440,6 +493,7 @@ function deleteActiveDeck() {
   const deletedName = active.name;
   state.decks = state.decks.filter(d => d.id !== active.id);
   state.activeDeckId = state.decks[0].id;
+  deckViewMode = state.decks.length > 1 ? 'grid' : 'detail';
   simLibrary = [];
   simHand = [];
   saveState({ touchData: true, touchActiveDeck: false });
@@ -447,30 +501,144 @@ function deleteActiveDeck() {
   showToast(`Deck „${deletedName}“ gelöscht`);
 }
 
-function renderDeckSwitcher() {
-  const pillsEl = document.getElementById('deck-switcher-pills');
-  const delBtn = document.getElementById('btn-delete-deck');
-  if (!pillsEl) return;
+function inferDeckColorsFast(deck, cmd) {
+  if (cmd && Array.isArray(cmd.color_identity)) return cmd.color_identity;
+  const found = new Set();
+  const entries = deck.cards || [];
+  for (let i = 0; i < entries.length && found.size < 5; i++) {
+    const c = getCardById(entries[i].id);
+    if (!c || !Array.isArray(c.color_identity)) continue;
+    for (const col of c.color_identity) found.add(col);
+  }
+  return ['W', 'U', 'B', 'R', 'G'].filter(c => found.has(c));
+}
 
-  if (delBtn) delBtn.classList.toggle('hidden', state.decks.length <= 1);
+function pickDeckArtworkUrl(deck, cmd) {
+  const toArt = (url) => {
+    if (!url) return '';
+    return typeof toScryfallArtCrop === 'function' ? toScryfallArtCrop(url) : url;
+  };
+  if (cmd?.image) return toArt(cmd.image);
+  let best = null;
+  let bestScore = -1;
+  for (const entry of (deck.cards || [])) {
+    const c = getCardById(entry.id);
+    if (!c || !c.image) continue;
+    const isLand = (c.type_line || '').toLowerCase().includes('land');
+    const score = (isLand ? 0 : 100) + (Number(c.price_eur) || 0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+  return best ? toArt(best.image) : '';
+}
 
-  pillsEl.innerHTML = state.decks.map(deck => {
+function renderDeckHub() {
+  const gridEl = document.getElementById('deck-grid-container');
+  const subEl = document.getElementById('deck-hub-subtitle');
+  if (!gridEl) return;
+
+  const totalDecks = state.decks.length;
+  let grandTotalCards = 0;
+
+  const cardsHtml = state.decks.map(deck => {
     const isActive = deck.id === state.activeDeckId;
-    const count = getDeckCount(deck);
     const cmd = deck.commanderId ? getCardById(deck.commanderId) : null;
-    const colorPips = cmd ? renderIdentityPips(cmd.color_identity) : '';
+    const count = getDeckCount(deck);
+    grandTotalCards += count;
+    const target = getDeckTargetSize(deck);
+    const pct = Math.min(100, Math.round((count / Math.max(1, target)) * 100));
+    const isComplete = count === target;
+
+    let totalEur = cmd ? (Number(cmd.price_eur) || 0) : 0;
+    for (const entry of (deck.cards || [])) {
+      const c = getCardById(entry.id);
+      if (c) totalEur += (Number(c.price_eur) || 0) * (entry.qty || 1);
+    }
+
+    const colors = inferDeckColorsFast(deck, cmd);
+    const artUrl = pickDeckArtworkUrl(deck, cmd);
+    const safeArt = String(artUrl || '').replace(/'/g, '%27').replace(/"/g, '%22');
+    const aura = buildManaAuraGradient(colors);
+    const subLabel = cmd
+      ? cmd.name.split(',')[0]
+      : target === 60
+        ? '60-Karten Duell'
+        : count === 0
+          ? 'Noch leer'
+          : 'Kein Commander';
+
     return `
-      <button onclick="selectDeck('${escapeAttr(deck.id)}')" class="shrink-0 px-3 py-1.5 rounded-lg border text-xs font-medium transition active:scale-95 flex items-center gap-1.5 ${
-        isActive
-          ? 'bg-obsidian-800 border-white/20 text-zinc-100'
-          : 'bg-obsidian-900 border-white/[0.07] text-zinc-400 hover:text-zinc-200'
+      <button onclick="openDeckDetail('${escapeAttr(deck.id)}')" class="df-card group relative rounded-2xl overflow-hidden text-left transition active:scale-[0.98] flex flex-col justify-between ${
+        isActive ? 'border-gold-400/45' : 'hover:border-white/15'
       }">
-        <span class="truncate max-w-[140px]">${escapeHtml(deck.name)}</span>
-        <span class="text-[10px] text-zinc-400 tabular-nums">${count}</span>
-        ${colorPips ? `<span class="flex items-center gap-0.5 scale-75 origin-left">${colorPips}</span>` : ''}
+        <!-- Artwork-Header -->
+        <div class="relative h-28 w-full overflow-hidden bg-obsidian-950">
+          ${safeArt
+            ? `<div class="absolute inset-0 bg-cover bg-center transition-transform duration-500 group-hover:scale-105" style="background-image:url('${safeArt}'); background-position:center 22%;"></div>`
+            : `<div class="absolute inset-0" style="background:${aura}; opacity:0.65;"></div>`}
+          <div class="absolute inset-0" style="background:linear-gradient(180deg, rgba(8,9,13,0.18) 0%, rgba(16,18,24,0.42) 58%, #101218 100%);"></div>
+
+          <!-- Top Meta: Mana-Pips links, Karten-Count rechts -->
+          <div class="relative z-10 flex items-center justify-between gap-1.5 p-2.5">
+            <span class="flex items-center gap-0.5 scale-90 origin-left">${renderIdentityPips(colors)}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums backdrop-blur-md border ${
+              isComplete
+                ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                : 'bg-obsidian-950/75 border-white/12 text-zinc-200'
+            }">${count}/${target}</span>
+          </div>
+        </div>
+
+        <!-- Body -->
+        <div class="px-3 pt-1 pb-3 space-y-1.5 flex-1 flex flex-col justify-between">
+          <div class="space-y-0.5">
+            <div class="flex items-center gap-1.5">
+              ${isActive ? '<span class="w-1.5 h-1.5 rounded-full bg-gold-400 shrink-0"></span>' : ''}
+              <p class="text-[13px] font-bold text-zinc-100 leading-snug truncate tracking-[-0.01em]">${escapeHtml(deck.name)}</p>
+            </div>
+            <p class="text-[11px] text-zinc-400 truncate">${escapeHtml(subLabel)}</p>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 pt-1 text-[10px]">
+            <span class="text-zinc-300 font-medium tabular-nums">${formatEur(totalEur)}</span>
+            <span class="${isComplete ? 'text-emerald-400 font-semibold' : 'text-zinc-500'}">${
+              isComplete ? 'Spielbereit' : target === 60 ? 'Duell' : 'Commander'
+            }</span>
+          </div>
+        </div>
+
+        <!-- Dezente Fortschrittslinie unten -->
+        <div class="w-full h-[2px] bg-white/[0.06]">
+          <div class="h-full ${isComplete ? 'bg-emerald-400' : 'bg-gold-400'} transition-all" style="width:${pct}%"></div>
+        </div>
       </button>
     `;
   }).join('');
+
+  const addCardHtml = `
+    <button onclick="createNewDeck()" class="rounded-2xl border border-dashed border-white/12 hover:border-gold-400/40 bg-obsidian-900/45 hover:bg-obsidian-900/80 min-h-[196px] p-4 flex flex-col items-center justify-center gap-2 text-center transition active:scale-[0.98]">
+      <div class="w-9 h-9 rounded-full bg-white/[0.05] border border-white/10 flex items-center justify-center text-zinc-300">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+      </div>
+      <div>
+        <p class="text-xs font-semibold text-zinc-200">Neues Deck</p>
+        <p class="text-[10px] text-zinc-500 mt-0.5">Leer starten</p>
+      </div>
+    </button>
+  `;
+
+  if (subEl) {
+    subEl.textContent = `${totalDecks} Deck${totalDecks === 1 ? '' : 's'} · ${grandTotalCards} Karten verbaut`;
+  }
+  gridEl.innerHTML = cardsHtml + addCardHtml;
+}
+
+function renderDeckSwitcher() {
+  const delBtn = document.getElementById('btn-delete-deck');
+  if (delBtn) delBtn.classList.toggle('hidden', state.decks.length <= 1);
+  if (resolveDeckViewMode() === 'grid') renderDeckHub();
 }
 
 // ==========================================
@@ -807,8 +975,7 @@ function renderDeckPicker() {
     .filter(({ card, syn, profile, usage }) => {
       if (pickerHideUsed && usage.allUsedElsewhere) return false;
       if (query) {
-        const hay = `${card.name} ${card.type_line} ${card.oracle_text || ''}`.toLowerCase();
-        if (!hay.includes(query)) return false;
+        if (!getCardSearchHay(card).includes(query)) return false;
       }
       if (pickerRoleFilter === 'synergy') return syn.kind === 'synergy' && syn.score >= 2;
       if (pickerRoleFilter === 'lands') return getPrimaryType(card.type_line) === 'Länder';
@@ -1033,8 +1200,7 @@ function renderCollection() {
       if (!syn.isLegal || syn.score <= 0) return false;
     }
     if (query) {
-      const hay = `${card.name} ${card.type_line} ${card.oracle_text || ''}`.toLowerCase();
-      if (!hay.includes(query)) return false;
+      if (!getCardSearchHay(card).includes(query)) return false;
     }
     return true;
   });
@@ -1092,6 +1258,7 @@ function setCommander(cardId) {
   if (deck.name === 'Mein erstes Deck' || /^Neues Deck \d+$/.test(deck.name)) {
     deck.name = card.name.split(',')[0];
   }
+  deckViewMode = 'detail';
   saveState();
   renderAllViews();
   showToast(`${card.name} als Commander gesetzt`);
@@ -1201,6 +1368,7 @@ async function handleDeckCsvImport(event) {
     const text = await file.text();
     const entries = parseDeckFileAuto(text);
     const res = await buildAndImportDeckFromEntries(entries, nameInput, updateDeckImportProgress);
+    deckViewMode = 'detail';
     updateDeckImportProgress(100, `Deck „${res.deck.name}“ geladen!`);
     renderAllViews();
     closeDeckImportModal();
@@ -1226,6 +1394,7 @@ async function handleDeckTextImport() {
   try {
     const entries = parsePlainDecklistText(text);
     const res = await buildAndImportDeckFromEntries(entries, nameInput, updateDeckImportProgress);
+    deckViewMode = 'detail';
     updateDeckImportProgress(100, `Deck „${res.deck.name}“ geladen!`);
     renderAllViews();
     closeDeckImportModal();
@@ -1299,40 +1468,79 @@ function openDeckDoctorFromDeck() {
 }
 
 function renderDeck() {
-  renderDeckSwitcher();
+  const hubView = document.getElementById('deck-hub-view');
+  const detailView = document.getElementById('deck-detail-view');
+  const delBtn = document.getElementById('btn-delete-deck');
+  if (delBtn) delBtn.classList.toggle('hidden', state.decks.length <= 1);
+
+  const mode = resolveDeckViewMode();
+  if (hubView && detailView) {
+    hubView.classList.toggle('hidden', mode !== 'grid');
+    detailView.classList.toggle('hidden', mode === 'grid');
+  }
+
+  // Performance: im Deck-Grid kein schweres Deck-Doktor-Audit ausführen!
+  if (mode === 'grid') {
+    renderDeckHub();
+    return;
+  }
+
   const deck = getActiveDeck();
   const cmdContent = document.getElementById('deck-commander-content');
   const clearBtn = document.getElementById('btn-clear-commander');
   const guideWrap = document.getElementById('deck-guide-wrapper');
   const cmd = deck.commanderId ? getCardById(deck.commanderId) : null;
   const audit = runDeckAudit(getActiveDeckContext());
+  const targetSize = getDeckTargetSize(deck);
+  const colors = inferDeckColorsFast(deck, cmd);
 
   const heroBackdrop = document.getElementById('deck-hero-backdrop');
   const heroArt = document.getElementById('deck-hero-art');
   const heroAura = document.getElementById('deck-hero-aura');
+  const artworkUrl = pickDeckArtworkUrl(deck, cmd);
 
-  if (cmd) {
-    clearBtn.classList.remove('hidden');
-    if (heroBackdrop && heroArt && heroAura) {
-      const safeArt = String(cmd.image || '').replace(/'/g, '%27').replace(/"/g, '%22');
-      heroArt.style.backgroundImage = safeArt ? `url('${safeArt}')` : 'none';
-      heroAura.style.background = buildManaAuraGradient(cmd.color_identity);
+  if (heroBackdrop && heroArt && heroAura) {
+    if (artworkUrl) {
+      const safeArt = String(artworkUrl).replace(/'/g, '%27').replace(/"/g, '%22');
+      heroArt.style.backgroundImage = `url('${safeArt}')`;
+      heroAura.style.background = buildManaAuraGradient(colors);
       heroBackdrop.classList.remove('opacity-0');
       heroBackdrop.classList.add('opacity-100');
+    } else {
+      heroBackdrop.classList.add('opacity-0');
+      heroBackdrop.classList.remove('opacity-100');
     }
+  }
+
+  // Einheitlicher Deck-Titel-Header innerhalb der Hero-Karte
+  const deckHeaderHtml = `
+    <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
+      <div class="min-w-0">
+        <h2 onclick="toggleDeckRenameBar()" class="font-display text-base font-bold text-zinc-50 leading-tight truncate cursor-pointer hover:text-gold-300 transition">${escapeHtml(deck.name)}</h2>
+        <p class="text-[11px] text-zinc-400 mt-0.5">${cmd ? 'Commander-Deck' : targetSize === 60 ? '60-Karten Blitz-Duell' : 'Deck ohne Commander'}</p>
+      </div>
+      <div class="flex items-center gap-0.5 shrink-0 pt-0.5">${renderIdentityPips(colors)}</div>
+    </div>
+  `;
+
+  if (cmd) {
+    clearBtn?.classList.remove('hidden');
     const statsLabel = formatCardStats(cmd);
     cmdContent.innerHTML = `
-      <div class="flex items-center gap-3 cursor-pointer" onclick="openCardModal('${escapeAttr(cmd.id)}')">
-        <img src="${escapeAttr(cmd.image)}" alt="${escapeHtml(cmd.name)}"
-          onerror="this.src='https://placehold.co/120x168/13151c/d4a853?text=CMD'"
-          class="w-14 h-[78px] rounded-xl object-cover border border-gold-400/35 shrink-0 bg-obsidian-950" />
-        <div class="min-w-0 space-y-1">
-          <p class="text-sm font-bold leading-tight truncate">${escapeHtml(cmd.name)}</p>
-          <p class="text-[11px] text-zinc-400 truncate">${escapeHtml(cmd.type_line)}</p>
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="flex items-center gap-0.5">${renderManaPips(cmd.mana_cost)}</span>
-            ${statsLabel ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-obsidian-950 border border-white/10 text-zinc-300">${escapeHtml(statsLabel)}</span>` : ''}
-            <span class="text-[11px] font-medium text-emerald-400">${formatEur(cmd.price_eur)}</span>
+      <div class="space-y-3">
+        ${deckHeaderHtml}
+        <div class="flex items-center gap-3 cursor-pointer" onclick="openCardModal('${escapeAttr(cmd.id)}')">
+          <img src="${escapeAttr(cmd.image)}" alt="${escapeHtml(cmd.name)}"
+            onerror="this.src='https://placehold.co/120x168/13151c/d4a853?text=CMD'"
+            class="w-12 h-[67px] rounded-lg object-cover ring-1 ring-gold-400/40 shrink-0 bg-obsidian-950" />
+          <div class="min-w-0 space-y-1">
+            <p class="text-[13px] font-bold leading-tight text-zinc-100 truncate">${escapeHtml(cmd.name)}</p>
+            <p class="text-[11px] text-zinc-400 truncate">${escapeHtml(cmd.type_line)}</p>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="flex items-center gap-0.5">${renderManaPips(cmd.mana_cost)}</span>
+              ${statsLabel ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-obsidian-950/90 border border-white/10 text-zinc-300">${escapeHtml(statsLabel)}</span>` : ''}
+              <span class="text-[11px] font-medium text-zinc-300 tabular-nums">${formatEur(cmd.price_eur)}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -1360,26 +1568,33 @@ function renderDeck() {
       `;
     }
   } else {
-    clearBtn.classList.add('hidden');
-    if (heroBackdrop) {
-      heroBackdrop.classList.add('opacity-0');
-      heroBackdrop.classList.remove('opacity-100');
-    }
+    clearBtn?.classList.add('hidden');
     if (guideWrap) guideWrap.classList.add('hidden');
     cmdContent.innerHTML = `
-      <div class="flex items-center justify-between gap-2 py-1 flex-wrap">
-        <p class="text-xs text-zinc-400">Wähle einen Commander oder lass dir ein Deck vorschlagen.</p>
-        <button onclick="openCommanderFinder()" class="px-3 py-1.5 rounded-lg bg-gold-400/15 border border-gold-400/35 text-gold-300 text-xs font-semibold active:scale-95">
-          Commander-Finder öffnen
-        </button>
+      <div class="space-y-3">
+        ${deckHeaderHtml}
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <p class="text-xs text-zinc-400">Wähle einen Commander oder baue frei weiter.</p>
+          <button onclick="openCommanderFinder()" class="px-3 py-1.5 rounded-lg bg-gold-400/15 border border-gold-400/35 text-gold-300 text-xs font-semibold active:scale-95">
+            Commander wählen
+          </button>
+        </div>
       </div>
     `;
   }
 
-  // Fortschritt & Health-Pill
+  // Fortschritt, Gesamtwert & Health-Pill
   const count = getDeckCount(deck);
-  document.getElementById('deck-progress-text').textContent = `${count} / 100`;
-  document.getElementById('deck-progress-bar').style.width = `${Math.min(100, count)}%`;
+  let totalEur = cmd ? (Number(cmd.price_eur) || 0) : 0;
+  for (const entry of (deck.cards || [])) {
+    const c = getCardById(entry.id);
+    if (c) totalEur += (Number(c.price_eur) || 0) * (entry.qty || 1);
+  }
+  const pct = Math.min(100, Math.round((count / Math.max(1, targetSize)) * 100));
+  document.getElementById('deck-progress-text').textContent = `${count} / ${targetSize}`;
+  const eurEl = document.getElementById('deck-total-eur');
+  if (eurEl) eurEl.textContent = `· ${formatEur(totalEur)}`;
+  document.getElementById('deck-progress-bar').style.width = `${pct}%`;
 
   const healthPill = document.getElementById('deck-health-pill');
   if (healthPill) {
@@ -1408,13 +1623,13 @@ function renderDeck() {
   renderDeckChecklistCompact(audit);
   renderWantsList();
 
-  // Gruppierte Deckliste (ruhig, übersichtlich, ohne 5-Tag-Flut!)
+  // Gruppierte Deckliste mit ruhigen iOS-Hairline-Listen (.df-list-group / .df-list-row)
   const listContainer = document.getElementById('deck-list-container');
   if (deck.cards.length === 0) {
     listContainer.innerHTML = `
       <div class="df-card rounded-2xl p-6 text-center space-y-2">
         <p class="text-xs text-zinc-400">Noch keine Karten in diesem Deck.</p>
-        <p class="text-[11px] text-zinc-500">Tippe oben auf <strong>+ Karten aus Sammlung hinzufügen</strong> oder eine Kategorie wie Ramp / Removal.</p>
+        <p class="text-[11px] text-zinc-500">Tippe oben auf <strong>Karten aus Sammlung hinzufügen</strong> oder eine Kategorie wie Ramp / Removal.</p>
       </div>
     `;
     return;
@@ -1444,14 +1659,14 @@ function renderDeck() {
       const canAddMore = isBasicLand(card) || (allowsAnyNumber(card) && entry.qty < (card.quantity || 1));
 
       return `
-        <div class="df-card rounded-xl ${isIllegal ? 'border-red-500/45' : ''} px-2.5 py-2 flex items-center gap-2.5">
-          <img src="${escapeAttr(card.image)}" alt="" onclick="openCardModal('${safeId}')"
+        <div class="df-list-item df-list-row ${isIllegal ? 'bg-red-500/[0.06]' : ''} px-3 py-2 flex items-center gap-2.5">
+          <img src="${escapeAttr(card.image)}" alt="" loading="lazy" decoding="async" onclick="openCardModal('${safeId}')"
             onerror="this.src='https://placehold.co/56x78/13151c/a1a1aa?text=MTG'"
-            class="w-8 h-11 rounded-md object-cover shrink-0 bg-obsidian-950 border border-white/10 cursor-pointer" />
+            class="w-8 h-11 rounded-md object-cover shrink-0 bg-obsidian-950 ring-1 ring-white/10 cursor-pointer" />
           <div class="w-6 text-center text-xs font-bold tabular-nums text-zinc-300 shrink-0">${entry.qty}×</div>
           <div class="min-w-0 flex-1 space-y-1 cursor-pointer" onclick="openCardModal('${safeId}')">
             <div class="flex items-center justify-between gap-2">
-              <p class="text-xs font-semibold text-zinc-100 truncate">${escapeHtml(card.name)}</p>
+              <p class="text-[12.5px] font-semibold text-zinc-100 truncate tracking-[-0.01em]">${escapeHtml(card.name)}</p>
               <div class="flex items-center gap-0.5 shrink-0">${renderManaPips(card.mana_cost)}</div>
             </div>
             <div class="flex items-center flex-wrap gap-1">
@@ -1462,8 +1677,8 @@ function renderDeck() {
             </div>
           </div>
           <div class="flex items-center gap-1 shrink-0">
-            ${canAddMore ? `<button onclick="addToDeck('${safeId}')" class="w-7 h-7 rounded-lg bg-obsidian-850 border border-white/10 text-zinc-200 text-xs font-bold flex items-center justify-center active:scale-95">+</button>` : ''}
-            <button onclick="removeFromDeck('${safeId}')" class="w-7 h-7 rounded-lg bg-obsidian-850 border border-white/10 text-zinc-400 hover:text-red-300 text-xs font-bold flex items-center justify-center active:scale-95">−</button>
+            ${canAddMore ? `<button onclick="addToDeck('${safeId}')" class="w-7 h-7 rounded-lg bg-white/[0.05] border border-white/10 text-zinc-200 text-xs font-bold flex items-center justify-center active:scale-95">+</button>` : ''}
+            <button onclick="removeFromDeck('${safeId}')" class="w-7 h-7 rounded-lg bg-white/[0.05] border border-white/10 text-zinc-400 hover:text-red-300 text-xs font-bold flex items-center justify-center active:scale-95">−</button>
           </div>
         </div>
       `;
@@ -1472,10 +1687,10 @@ function renderDeck() {
     sectionsHtml.push(`
       <div class="space-y-1.5">
         <div class="flex items-center justify-between px-1">
-          <h3 class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">${groupName}</h3>
+          <h3 class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">${groupName}</h3>
           <span class="text-[11px] text-zinc-500 tabular-nums">${groupQty}</span>
         </div>
-        <div class="space-y-1.5">${rowsHtml}</div>
+        <div class="df-list-group">${rowsHtml}</div>
       </div>
     `);
   }
@@ -2268,6 +2483,7 @@ function applyAutoDeckProposal(commanderId, asNewDeck = true) {
 
   simLibrary = [];
   simHand = [];
+  deckViewMode = 'detail';
   saveState();
   renderAllViews();
   closeCommanderFinder();

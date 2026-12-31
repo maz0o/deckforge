@@ -1590,6 +1590,22 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
       renderTabletop();
     }
   });
+  // Akku- & GPU-Schoner: WebGL- & 3D-Loops pausieren, wenn Tab/App im Hintergrund liegt
+  document.addEventListener('visibilitychange', () => {
+    if (!tabletopState.open) return;
+    if (document.hidden) {
+      stopTabletopFxLoop();
+      if (typeof Dice3D !== 'undefined') Dice3D.detach();
+    } else {
+      startTabletopFxLoop();
+      if (tabletopState.mode === 'dice') {
+        const diceCanvas = document.getElementById('df-dice3d-canvas');
+        if (diceCanvas && typeof Dice3D !== 'undefined') {
+          Dice3D.attach(diceCanvas, () => rollTabletopDice());
+        }
+      }
+    }
+  });
 }
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {

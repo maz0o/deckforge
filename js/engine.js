@@ -1097,9 +1097,26 @@ function computeBasicLandRecommendation(items, commander, targetLands = 37) {
 }
 
 // ==========================================
-// DECK-DOKTOR (AUTO-AUDIT: ZU VIEL / FEHLT / CUTS / UPGRADES)
+// DECK-DOKTOR (AUTO-AUDIT: ZU VIEL / FEHLT / CUTS / UPGRADES — MEMOISIERT!)
 // ==========================================
+const _auditCache = new Map();
+
 function runDeckAudit(currentState) {
+  const collection = currentState.collection || [];
+  const deckState = currentState.deck || { commanderId: null, cards: [] };
+  const deckKey = (deckState.cards || []).map(e => `${e.id}:${e.qty || 1}:${(e.tags || []).join(',')}`).join(';');
+  const colSig = `${collection.length}|${collection[0]?.id || ''}|${collection[collection.length - 1]?.id || ''}`;
+  const cacheKey = `${deckState.id || ''}|${deckState.commanderId || ''}|${deckKey}|${colSig}`;
+  const hit = _auditCache.get(cacheKey);
+  if (hit) return hit;
+
+  const result = _runDeckAuditUncached(currentState);
+  if (_auditCache.size > 16) _auditCache.clear();
+  _auditCache.set(cacheKey, result);
+  return result;
+}
+
+function _runDeckAuditUncached(currentState) {
   const collection = currentState.collection || [];
   const deckState = currentState.deck || { commanderId: null, cards: [] };
   const byId = new Map(collection.map(c => [c.id, c]));
@@ -1839,8 +1856,21 @@ function evaluateCommanderQuality(cmd) {
   };
 }
 
+let _cmdRecCacheKey = '';
+let _cmdRecCacheVal = null;
+
 function recommendCommandersFromCollection(collection) {
   const cards = Array.isArray(collection) ? collection : [];
+  const cacheKey = `${cards.length}|${cards[0]?.id || ''}|${cards[cards.length - 1]?.id || ''}`;
+  if (_cmdRecCacheVal && _cmdRecCacheKey === cacheKey) return _cmdRecCacheVal;
+
+  const result = _recommendCommandersFromCollectionUncached(cards);
+  _cmdRecCacheKey = cacheKey;
+  _cmdRecCacheVal = result;
+  return result;
+}
+
+function _recommendCommandersFromCollectionUncached(cards) {
   const legalCommanders = cards.filter(isLegalCommander);
   const ineligiblePlaneswalkers = cards.filter(isNonCommanderPlaneswalker);
 

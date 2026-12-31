@@ -242,23 +242,22 @@ body::before {
 }
 .df-hero-art {
   position: absolute;
-  inset: -20px;
+  inset: 0;
   background-size: cover;
   background-position: center 22%;
-  filter: blur(26px) saturate(1.25) brightness(0.32);
-  transform: scale(1.15);
-  transition: background-image 0.35s ease;
+  filter: saturate(1.06) brightness(0.36);
+  transition: background-image 0.3s ease;
 }
 .df-hero-aura {
   position: absolute;
   inset: 0;
-  opacity: 0.78;
-  transition: background 0.4s ease;
+  opacity: 0.45;
+  transition: background 0.35s ease;
 }
 .df-hero-fade {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to bottom, rgba(19, 21, 28, 0.28) 0%, rgba(19, 21, 28, 0.78) 65%, rgba(19, 21, 28, 0.96) 100%);
+  background: linear-gradient(to bottom, rgba(16, 18, 24, 0.25) 0%, rgba(16, 18, 24, 0.80) 58%, rgba(16, 18, 24, 0.98) 100%);
 }
 .df-modal-hero-backdrop {
   position: absolute;

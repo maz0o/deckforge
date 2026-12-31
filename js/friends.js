@@ -1023,6 +1023,7 @@ function buildQuickDuelDeck(openTabletopAfter = false) {
 
   state.decks.push(newDeck);
   state.activeDeckId = newDeck.id;
+  if (typeof deckViewMode !== 'undefined') deckViewMode = 'detail';
   simLibrary = [];
   simHand = [];
   saveState({ touchData: true, touchActiveDeck: true });
