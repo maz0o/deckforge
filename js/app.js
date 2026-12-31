@@ -1194,12 +1194,12 @@ async function handleDeckCsvImport(event) {
   const file = event.target.files?.[0];
   if (!file) return;
   const nameInput = document.getElementById('deck-import-name')?.value?.trim() ||
-    file.name.replace(/\.csv$/i, '').replace(/[_-]+/g, ' ').trim();
+    file.name.replace(/\.(?:csv|txt|dec|dek|mwdeck)$/i, '').replace(/[_-]+/g, ' ').trim();
 
-  updateDeckImportProgress(10, 'Lese Deck-CSV...');
+  updateDeckImportProgress(10, 'Lese Deck-Datei...');
   try {
     const text = await file.text();
-    const entries = parseDeckCsvEntries(text);
+    const entries = parseDeckFileAuto(text);
     const res = await buildAndImportDeckFromEntries(entries, nameInput, updateDeckImportProgress);
     updateDeckImportProgress(100, `Deck „${res.deck.name}“ geladen!`);
     renderAllViews();
@@ -1207,7 +1207,7 @@ async function handleDeckCsvImport(event) {
     switchTab('deck');
     showToast(`Deck „${res.deck.name}“ importiert (${res.totalCards} Karten · ${res.matchedFromCollection} aus Sammlung)`);
   } catch (err) {
-    showToast(`Deck-Import fehlgeschlagen: ${err.message || 'Ungültige CSV'}`);
+    showToast(`Deck-Import fehlgeschlagen: ${err.message || 'Ungültige Datei'}`);
     document.getElementById('deck-import-progress')?.classList.add('hidden');
   } finally {
     event.target.value = '';

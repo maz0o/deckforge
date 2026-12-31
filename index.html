@@ -737,18 +737,18 @@
       />
 
       <div class="df-segmented grid-cols-2">
-        <button id="deck-imp-csv-btn" onclick="setDeckImportTab('csv')" class="df-seg-btn active">ManaBox CSV</button>
-        <button id="deck-imp-text-btn" onclick="setDeckImportTab('text')" class="df-seg-btn">Text-Liste einfügen</button>
+        <button id="deck-imp-csv-btn" onclick="setDeckImportTab('csv')" class="df-seg-btn active">Datei (CSV / TXT)</button>
+        <button id="deck-imp-text-btn" onclick="setDeckImportTab('text')" class="df-seg-btn">Text einfügen</button>
       </div>
 
       <div id="deck-imp-csv-pane" class="space-y-3">
         <label class="block w-full rounded-xl border border-dashed border-white/20 hover:border-gold-400/60 bg-obsidian-950/70 p-5 text-center cursor-pointer transition active:scale-[0.99]">
-          <input type="file" id="deck-csv-input" accept=".csv,text/csv" class="hidden" onchange="handleDeckCsvImport(event)" />
+          <input type="file" id="deck-csv-input" accept=".csv,.txt,.dec,.dek,.mwdeck,text/csv,text/plain" class="hidden" onchange="handleDeckCsvImport(event)" />
           <svg class="w-6 h-6 text-zinc-400 mx-auto mb-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/>
           </svg>
-          <p class="text-xs font-semibold text-zinc-200">Deck-CSV aus ManaBox wählen</p>
-          <p class="text-[11px] text-zinc-500 mt-0.5">Erkennt Commander & Mainboard automatisch</p>
+          <p class="text-xs font-semibold text-zinc-200">Deck-Datei aus ManaBox wählen (.csv oder .txt)</p>
+          <p class="text-[11px] text-zinc-500 mt-0.5">Erkennt CSV- & Text-Exporte inkl. // COMMANDER automatisch</p>
         </label>
       </div>
 

@@ -331,15 +331,33 @@ function parsePlainDecklistText(text) {
   const lines = String(text || '').split(/\r?\n/);
   const entries = [];
   let section = 'main'; // 'commander' | 'main' | 'sideboard'
+  let sawCommanderCard = false;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
-    if (!line || line.startsWith('//') || line.startsWith('#')) continue;
+    if (!line) {
+      // Nach einer Leerzeile hinter dem Commander-Block beginnt in ManaBox-TXT-Exports das Mainboard
+      if (section === 'commander' && sawCommanderCard) section = 'main';
+      continue;
+    }
 
-    const lower = line.toLowerCase();
-    if (/^\[?commander\]?:?$/.test(lower)) { section = 'commander'; continue; }
-    if (/^\[?(?:mainboard|deck|main)\]?:?$/.test(lower)) { section = 'main'; continue; }
-    if (/^\[?(?:sideboard|maybeboard|considering|tokens?)\]?:?$/.test(lower)) { section = 'sideboard'; continue; }
+    // Section-Header erkennen (auch "// COMMANDER", "# COMMANDER", "[Commander]", "Sideboard:")
+    const headerCandidate = line.replace(/^(?:\/\/+|#+)\s*/, '').replace(/^\[|\]$/g, '').replace(/:$/, '').trim().toLowerCase();
+    const isCommentLine = line.startsWith('//') || line.startsWith('#');
+    if (/^commander(?:s)?$/.test(headerCandidate)) {
+      section = 'commander';
+      sawCommanderCard = false;
+      continue;
+    }
+    if (/^(?:sideboard|maybeboard|considering|tokens?|acquireboard)$/.test(headerCandidate)) {
+      section = 'sideboard';
+      continue;
+    }
+    if (/^(?:mainboard|deck|main|creatures?|instants?|sorceries|artifacts?|enchantments?|planeswalkers?|lands?|battles?|other)$/.test(headerCandidate)) {
+      section = 'main';
+      continue;
+    }
+    if (isCommentLine) continue;
     if (section === 'sideboard') continue;
 
     const isCmdMarker = /\*cmdr\*/i.test(line) || section === 'commander';
@@ -351,7 +369,7 @@ function parsePlainDecklistText(text) {
     const quantity = Math.max(1, parseInt(qtyMatch[1], 10) || 1);
     let rest = qtyMatch[2].trim();
 
-    // Optionales Set/Collector/Foil am Ende entfernen: "(MH3) 248 *F*"
+    // Optionales Set/Collector/Foil am Ende entfernen: "(MID) 232 *F*" oder "(PLST) MH1-123"
     let setCode = '';
     let collectorNumber = '';
     const setMatch = rest.match(/^(.*?)\s+\(([A-Za-z0-9]{2,6})\)\s*([A-Za-z0-9★\-]+)?(?:\s+\*[A-Z]+\*)?$/);
@@ -364,6 +382,7 @@ function parsePlainDecklistText(text) {
     }
 
     if (!rest) continue;
+    if (section === 'commander') sawCommanderCard = true;
     entries.push({
       name: rest,
       scryfallId: '',
@@ -374,6 +393,16 @@ function parsePlainDecklistText(text) {
     });
   }
   return entries;
+}
+
+function parseDeckFileAuto(text) {
+  const firstNonEmpty = String(text || '').split(/\r?\n/).map(l => l.trim()).find(Boolean) || '';
+  const looksLikeCsv = firstNonEmpty.includes(',') && /(?:^|,)\s*"?name"?\s*(?:,|$)/i.test(firstNonEmpty);
+  if (looksLikeCsv) {
+    const csvEntries = parseDeckCsvEntries(text);
+    if (csvEntries.length > 0) return csvEntries;
+  }
+  return parsePlainDecklistText(text);
 }
 
 function parseDeckCsvEntries(csvText) {
@@ -409,7 +438,15 @@ async function buildAndImportDeckFromEntries(entries, deckNameInput = '', onProg
   }
 
   const byId = new Map(state.collection.map(c => [c.id, c]));
-  const byName = new Map(state.collection.map(c => [c.name.trim().toLowerCase(), c]));
+  const byName = new Map();
+  state.collection.forEach(c => {
+    const full = c.name.trim().toLowerCase();
+    byName.set(full, c);
+    if (full.includes(' // ')) {
+      const front = full.split(' // ')[0].trim();
+      if (!byName.has(front)) byName.set(front, c);
+    }
+  });
 
   // Nur Karten nachladen, die noch NICHT in deiner Sammlung existieren!
   const missingEntries = entries.filter(e => {
