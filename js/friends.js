@@ -1051,12 +1051,44 @@ function buildQuickDuelDeck(openTabletopAfter = false) {
 const FRIEND_STORAGE_KEY = 'deckforge_friend_binders_v1';
 
 let friendBindersState = loadFriendBinders();
+let collectionScope = 'own'; // 'own' | 'friends'
 const tradeUiState = {
-  tab: 'matches', // 'matches' | 'friendHas' | 'iOffer' | 'all'
+  filter: 'all', // 'all' | 'missing' | 'synergy' | 'wants' | 'iOffer'
+  colorFilter: '', // '' | 'W' | 'U' | 'B' | 'R' | 'G'
+  onlyFree: false,
+  sortBy: 'price', // 'price' | 'synergy' | 'name'
   search: '',
+  ioOpen: false,
+  limit: 60,
   giveIds: new Set(), // eigene Karten-IDs im Tausch-Rechner
   getIds: new Set()   // Kumpel-Karten-IDs im Tausch-Rechner
 };
+
+function updateCollectionScopeButtons() {
+  const ownBtn = document.getElementById('scope-own-btn');
+  const frBtn = document.getElementById('scope-friends-btn');
+  const ownPane = document.getElementById('own-collection-pane');
+  const frPane = document.getElementById('friends-collection-pane');
+  const frCount = (friendBindersState.friends || []).length;
+
+  if (ownBtn) ownBtn.classList.toggle('active', collectionScope === 'own');
+  if (frBtn) {
+    frBtn.classList.toggle('active', collectionScope === 'friends');
+    frBtn.textContent = frCount > 0 ? `Freunde & Tausch (${frCount})` : 'Freunde & Tausch';
+  }
+  if (ownPane) ownPane.classList.toggle('hidden', collectionScope !== 'own');
+  if (frPane) frPane.classList.toggle('hidden', collectionScope !== 'friends');
+}
+
+function setCollectionScope(scope) {
+  collectionScope = scope === 'friends' ? 'friends' : 'own';
+  updateCollectionScopeButtons();
+  if (collectionScope === 'friends') {
+    renderFriendsExplorer();
+  } else if (typeof renderCollection === 'function') {
+    renderCollection();
+  }
+}
 
 function loadFriendBinders() {
   try {
@@ -1279,10 +1311,13 @@ async function handleFriendFileImport(event) {
     friendBindersState.activeFriendId = friendRecord.id;
     tradeUiState.giveIds.clear();
     tradeUiState.getIds.clear();
+    tradeUiState.ioOpen = false;
+    tradeUiState.limit = 60;
     saveFriendBinders();
 
     renderTradeSummaryCard();
-    renderTradeModal();
+    updateCollectionScopeButtons();
+    renderFriendsExplorer();
     showToast(`Kumpel-Binder „${ownerName}“ getrennt geladen (${cards.length} Karten – deine Sammlung unberührt!)`);
   } catch (err) {
     showToast(`Kumpel-Import fehlgeschlagen: ${err.message || 'Ungültige Datei'}`);
@@ -1295,9 +1330,10 @@ function selectFriendBinder(friendId) {
   friendBindersState.activeFriendId = friendId;
   tradeUiState.giveIds.clear();
   tradeUiState.getIds.clear();
+  tradeUiState.limit = 60;
   saveFriendBinders();
   renderTradeSummaryCard();
-  renderTradeModal();
+  renderFriendsExplorer();
 }
 
 function deleteActiveFriendBinder() {
@@ -1310,16 +1346,16 @@ function deleteActiveFriendBinder() {
   tradeUiState.getIds.clear();
   saveFriendBinders();
   renderTradeSummaryCard();
-  renderTradeModal();
+  updateCollectionScopeButtons();
+  renderFriendsExplorer();
   showToast(`Kumpel-Binder „${name}“ gelöscht`);
 }
 
 function openTradeModal() {
-  const modal = document.getElementById('trade-modal');
-  if (!modal) return;
-  renderTradeModal();
-  modal.classList.remove('hidden');
-  modal.classList.add('flex');
+  // Öffnet direkt den vollflächigen Freunde & Tausch Explorer im Sammlung-Tab!
+  closeTradeModal();
+  if (typeof switchTab === 'function') switchTab('collection');
+  setCollectionScope('friends');
 }
 
 function closeTradeModal() {
@@ -1329,27 +1365,159 @@ function closeTradeModal() {
   modal.classList.remove('flex');
 }
 
-function setTradeTab(tab) {
-  tradeUiState.tab = ['matches', 'friendHas', 'iOffer', 'all'].includes(tab) ? tab : 'matches';
-  renderTradeModal();
+function toggleFriendIoPanel() {
+  tradeUiState.ioOpen = !tradeUiState.ioOpen;
+  renderFriendsExplorer();
 }
 
-function setTradeSearch(val) {
+function setFriendFilter(filter) {
+  tradeUiState.filter = ['all', 'missing', 'synergy', 'wants', 'iOffer'].includes(filter) ? filter : 'all';
+  tradeUiState.limit = 60;
+  renderFriendsExplorer();
+}
+
+function toggleFriendColorFilter(c) {
+  tradeUiState.colorFilter = tradeUiState.colorFilter === c ? '' : c;
+  tradeUiState.limit = 60;
+  renderFriendsExplorer();
+}
+
+function toggleFriendOnlyFree() {
+  tradeUiState.onlyFree = !tradeUiState.onlyFree;
+  tradeUiState.limit = 60;
+  renderFriendsExplorer();
+}
+
+function cycleFriendSort() {
+  const order = ['price', 'synergy', 'name'];
+  const next = order[(order.indexOf(tradeUiState.sortBy) + 1) % order.length];
+  tradeUiState.sortBy = next;
+  tradeUiState.limit = 60;
+  renderFriendsExplorer();
+}
+
+let _friendSearchTimer = null;
+function handleFriendSearchInput(val) {
   tradeUiState.search = String(val || '');
-  renderTradeModal();
+  tradeUiState.limit = 60;
+  clearTimeout(_friendSearchTimer);
+  _friendSearchTimer = setTimeout(() => renderFriendsCardListOnly(), 100);
+}
+
+function loadMoreFriendCards() {
+  tradeUiState.limit += 60;
+  renderFriendsCardListOnly();
 }
 
 function toggleTradeCart(side, cardId) {
   const set = side === 'give' ? tradeUiState.giveIds : tradeUiState.getIds;
   if (set.has(cardId)) set.delete(cardId);
   else set.add(cardId);
-  renderTradeModal();
+  renderFriendsCardListOnly();
+  renderFriendsTradeBar();
+  if (!document.getElementById('friend-card-modal')?.classList.contains('hidden')) {
+    const curId = document.getElementById('friend-card-modal')?.dataset?.cardId;
+    if (curId) openFriendCardModal(curId);
+  }
 }
 
 function clearTradeCart() {
   tradeUiState.giveIds.clear();
   tradeUiState.getIds.clear();
-  renderTradeModal();
+  renderFriendsCardListOnly();
+  renderFriendsTradeBar();
+}
+
+function addFriendCardToMyWants(cardName) {
+  const name = String(cardName || '').trim();
+  if (!name) return;
+  const deck = typeof getActiveDeck === 'function' ? getActiveDeck() : null;
+  if (!deck) return;
+  if (!Array.isArray(deck.wants)) deck.wants = [];
+  if (deck.wants.some(w => w.toLowerCase() === name.toLowerCase())) {
+    showToast(`„${name}“ ist schon auf deiner Wants-Liste`);
+    return;
+  }
+  deck.wants.push(name);
+  saveState({ touchData: true, touchActiveDeck: true });
+  showToast(`„${name}“ auf deine Wants-Liste gesetzt`);
+  renderFriendsCardListOnly();
+}
+
+function openFriendCardModal(cardId) {
+  const friend = getActiveFriendBinder();
+  const modal = document.getElementById('friend-card-modal');
+  const body = document.getElementById('friend-card-modal-body');
+  if (!friend || !modal || !body) return;
+
+  const fc = (friend.cards || []).find(c => c.id === cardId);
+  if (!fc) return;
+  modal.dataset.cardId = cardId;
+
+  const ownCard = (state.collection || []).find(c => !c.is_virtual_basic && c.name.trim().toLowerCase() === fc.name.trim().toLowerCase());
+  const activeDeck = typeof getActiveDeck === 'function' ? getActiveDeck() : null;
+  const activeCmd = activeDeck?.commanderId && typeof getCardById === 'function' ? getCardById(activeDeck.commanderId) : null;
+  const syn = activeCmd && fc.oracle_text ? getSynergyInfo(fc, activeCmd) : null;
+  const inCart = tradeUiState.getIds.has(fc.id);
+
+  body.innerHTML = `
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0">
+        <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-bold text-emerald-300">
+          Kumpel-Binder: ${escapeHtml(friend.ownerName)} (Nur Ansicht)
+        </span>
+        <h3 class="text-base font-bold text-white mt-1.5 leading-snug">${escapeHtml(fc.name)}</h3>
+        <p class="text-xs text-zinc-400">${escapeHtml(fc.type_line || 'Magic-Karte')}</p>
+      </div>
+      <button onclick="closeFriendCardModal()" class="w-8 h-8 rounded-lg bg-obsidian-850 text-zinc-400 hover:text-zinc-100 flex items-center justify-center shrink-0 active:scale-95">✕</button>
+    </div>
+
+    <div class="flex gap-3.5 items-start">
+      <img src="${escapeAttr(fc.image || 'https://placehold.co/240x336/13151c/a1a1aa?text=MTG')}" alt="${escapeAttr(fc.name)}"
+        onerror="this.src='https://placehold.co/240x336/13151c/a1a1aa?text=MTG'"
+        class="w-28 rounded-xl border border-white/15 bg-obsidian-950 shrink-0 shadow-lg" />
+      <div class="flex-1 min-w-0 space-y-2 text-xs">
+        <div class="flex items-center gap-1">${renderManaPips(fc.mana_cost)}</div>
+        <div class="df-card-inset rounded-xl p-2.5 space-y-1">
+          <div class="flex justify-between"><span class="text-zinc-400">Richtpreis</span><strong class="text-emerald-300 tabular-nums">${formatEur(fc.price_eur)}</strong></div>
+          <div class="flex justify-between"><span class="text-zinc-400">${escapeHtml(friend.ownerName)}</span><strong class="text-zinc-100">${fc.quantity}× (${fc.freeQty} frei)</strong></div>
+          <div class="flex justify-between"><span class="text-zinc-400">Dein Bestand</span><strong class="${ownCard ? 'text-zinc-200' : 'text-gold-300'}">${ownCard ? `${ownCard.quantity}×` : '0× (Fehlt dir!)'}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    ${fc.oracle_text ? `
+      <div class="df-card-inset rounded-xl p-3 text-xs text-zinc-200 leading-relaxed whitespace-pre-line">
+        ${escapeHtml(fc.oracle_text)}
+      </div>
+    ` : ''}
+
+    ${syn && syn.isLegal && syn.score > 0 ? `
+      <div class="rounded-xl bg-gold-400/10 border border-gold-400/30 p-3 space-y-1">
+        <p class="text-[11px] font-bold text-gold-300">Passt zu ${escapeHtml(activeCmd.name.split(',')[0])} (${'★'.repeat(syn.score)})</p>
+        <p class="text-[11px] text-zinc-300 leading-relaxed">${escapeHtml(syn.explanation || syn.reason)}</p>
+      </div>
+    ` : ''}
+
+    <div class="grid grid-cols-2 gap-2 pt-1">
+      <button onclick="toggleTradeCart('get', '${escapeAttr(fc.id)}')" class="py-2.5 rounded-xl text-xs font-bold active:scale-95 transition ${
+        inCart ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200' : 'bg-zinc-100 text-obsidian-950'
+      }">${inCart ? '✓ Im Tausch-Korb' : '+ Zum Tausch merken'}</button>
+      <button onclick="addFriendCardToMyWants('${escapeAttr(fc.name)}')" class="py-2.5 rounded-xl bg-obsidian-850 border border-white/12 text-xs font-semibold text-zinc-200 active:scale-95">
+        + Auf Wants-Liste
+      </button>
+    </div>
+  `;
+
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
+function closeFriendCardModal() {
+  const modal = document.getElementById('friend-card-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
 }
 
 function copyTradeProposal() {
@@ -1376,6 +1544,7 @@ function copyTradeProposal() {
 }
 
 function renderTradeSummaryCard() {
+  updateCollectionScopeButtons();
   const statusEl = document.getElementById('trade-summary-status');
   if (!statusEl) return;
   const count = friendBindersState.friends.length;
@@ -1387,233 +1556,340 @@ function renderTradeSummaryCard() {
   }
 }
 
-function renderTradeModal() {
-  const body = document.getElementById('trade-modal-body');
-  if (!body) return;
-
+function renderFriendsTradeBar() {
+  const barWrap = document.getElementById('friends-trade-bar-wrap');
   const friend = getActiveFriendBinder();
-  const activeDeck = typeof getActiveDeck === 'function' ? getActiveDeck() : null;
-  const activeCmd = activeDeck?.commanderId && typeof getCardById === 'function' ? getCardById(activeDeck.commanderId) : null;
+  if (!barWrap || !friend) return;
 
-  const exportImportBar = `
-    <div class="df-card-inset rounded-xl p-3 space-y-2.5">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-[10px] font-bold uppercase tracking-wider text-gold-300">Tausch-Dateien (100 % getrennt)</span>
-        <span class="text-[10px] text-emerald-300 font-medium">Eigene DB geschützt</span>
+  const hasCart = tradeUiState.giveIds.size > 0 || tradeUiState.getIds.size > 0;
+  if (!hasCart) {
+    barWrap.innerHTML = '';
+    return;
+  }
+
+  const ownMap = new Map((state.collection || []).map(c => [c.id, c]));
+  const frMap = new Map((friend.cards || []).map(c => [c.id, c]));
+  const giveSum = [...tradeUiState.giveIds].reduce((a, id) => a + (Number(ownMap.get(id)?.price_eur) || 0), 0);
+  const getSum = [...tradeUiState.getIds].reduce((a, id) => a + (Number(frMap.get(id)?.price_eur) || 0), 0);
+  const diff = getSum - giveSum;
+
+  barWrap.innerHTML = `
+    <div class="rounded-2xl bg-obsidian-900/95 border border-gold-400/45 p-3 space-y-2 shadow-xl backdrop-blur-md">
+      <div class="flex items-center justify-between text-xs">
+        <span class="text-zinc-300">Du gibst (${tradeUiState.giveIds.size}): <strong class="text-gold-300 tabular-nums">${formatEur(giveSum)}</strong></span>
+        <span class="text-zinc-300">${escapeHtml(friend.ownerName)} (${tradeUiState.getIds.size}): <strong class="text-emerald-300 tabular-nums">${formatEur(getSum)}</strong></span>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <div class="space-y-1.5">
-          <input id="trade-my-name-input" type="text" placeholder="Dein Name (z. B. Marco)" value="Marco"
-            class="w-full px-2.5 py-1.5 rounded-lg bg-obsidian-950 border border-white/10 text-xs text-zinc-100 focus:outline-none focus:border-gold-400/60" />
-          <div class="flex gap-1.5">
-            <button onclick="exportTradeFileForFriend(true)" class="flex-1 py-1.5 rounded-lg bg-zinc-100 text-obsidian-950 text-[11px] font-bold active:scale-95">
-              Nur freie exportieren
-            </button>
-            <button onclick="exportTradeFileForFriend(false)" class="px-2.5 py-1.5 rounded-lg bg-obsidian-850 border border-white/12 text-zinc-200 text-[11px] font-semibold active:scale-95">
-              Alle
-            </button>
-          </div>
-        </div>
-        <div class="space-y-1.5">
-          <input id="trade-friend-name-input" type="text" placeholder="Name deines Kumpels (optional)"
-            class="w-full px-2.5 py-1.5 rounded-lg bg-obsidian-950 border border-white/10 text-xs text-zinc-100 focus:outline-none focus:border-gold-400/60" />
-          <label class="block w-full text-center py-1.5 rounded-lg bg-gold-400/18 border border-gold-400/45 text-gold-200 text-[11px] font-semibold cursor-pointer active:scale-95">
-            <input type="file" accept=".json,.csv,application/json,text/csv" class="hidden" onchange="handleFriendFileImport(event)" />
-            Kumpel-Datei laden (.json / .csv)
-          </label>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] font-semibold ${Math.abs(diff) <= 1 ? 'text-emerald-300' : 'text-zinc-300'}">
+          ${Math.abs(diff) <= 1 ? 'Sehr fairer Tausch!' : `Differenz: ${diff > 0 ? '+' : ''}${formatEur(diff)}`}
+        </span>
+        <div class="flex gap-1.5">
+          <button onclick="clearTradeCart()" class="px-2.5 py-1.5 rounded-lg bg-white/10 text-[10px] font-semibold text-zinc-300 active:scale-95">Reset</button>
+          <button onclick="copyTradeProposal()" class="px-3 py-1.5 rounded-lg bg-zinc-100 text-obsidian-950 text-[11px] font-bold active:scale-95">Vorschlag kopieren</button>
         </div>
       </div>
     </div>
   `;
+}
+
+function renderFriendsCardListOnly() {
+  const listWrap = document.getElementById('friends-results-wrap');
+  const countEl = document.getElementById('friends-match-count');
+  const friend = getActiveFriendBinder();
+  if (!listWrap || !friend) return;
+
+  const activeDeck = typeof getActiveDeck === 'function' ? getActiveDeck() : null;
+  const activeCmd = activeDeck?.commanderId && typeof getCardById === 'function' ? getCardById(activeDeck.commanderId) : null;
+  const ownByName = new Map((state.collection || []).filter(c => !c.is_virtual_basic).map(c => [c.name.trim().toLowerCase(), c]));
+  const friendByName = new Map((friend.cards || []).map(c => [c.name.trim().toLowerCase(), c]));
+  const myWants = new Set((state.decks || []).flatMap(d => d.wants || []).map(w => String(w).trim().toLowerCase()));
+  const friendWants = new Set((friend.wants || []).map(w => String(w).trim().toLowerCase()));
+  const q = tradeUiState.search.trim().toLowerCase();
+
+  // Sonderansicht: Was ICH meinem Kumpel frei anbieten kann
+  if (tradeUiState.filter === 'iOffer') {
+    const usageIndex = typeof buildDeckUsageIndex === 'function' ? buildDeckUsageIndex('__none__') : new Map();
+    const myOffers = (state.collection || [])
+      .filter(c => !c.is_virtual_basic && !isBasicLand(c) && !isDemoCard(c))
+      .map(c => {
+        const rec = usageIndex.get(c.id) || { usedElsewhere: 0, usedInActive: 0 };
+        const freeQty = Math.max(0, (c.quantity || 1) - (rec.usedElsewhere || 0) - (rec.usedInActive || 0));
+        const onFriendWants = friendWants.has(c.name.trim().toLowerCase());
+        const friendMissing = !friendByName.has(c.name.trim().toLowerCase());
+        return { card: c, freeQty, onFriendWants, friendMissing };
+      })
+      .filter(x => x.freeQty > 0 && (x.onFriendWants || x.friendMissing))
+      .filter(({ card }) => {
+        if (tradeUiState.colorFilter && !(card.color_identity || []).includes(tradeUiState.colorFilter)) return false;
+        if (q) {
+          const hay = `${card.name} ${card.type_line || ''} ${card.oracle_text || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.onFriendWants !== b.onFriendWants) return a.onFriendWants ? -1 : 1;
+        if (tradeUiState.sortBy === 'name') return a.card.name.localeCompare(b.card.name);
+        return (b.card.price_eur || 0) - (a.card.price_eur || 0);
+      });
+
+    if (countEl) countEl.textContent = `${myOffers.length} Angebote`;
+    if (myOffers.length === 0) {
+      listWrap.innerHTML = `<div class="df-card rounded-2xl p-6 text-center text-xs text-zinc-400">Keine passenden freien Karten von dir gefunden.</div>`;
+      return;
+    }
+
+    const slice = myOffers.slice(0, tradeUiState.limit);
+    listWrap.innerHTML = slice.map(item => {
+      const c = item.card;
+      const inCart = tradeUiState.giveIds.has(c.id);
+      const safeId = escapeAttr(c.id);
+      return `
+        <div onclick="openCardModal('${safeId}')" class="df-list-item cursor-pointer df-card rounded-xl p-2.5 flex items-center gap-3 active:scale-[0.99] transition">
+          <img src="${escapeAttr(c.image || 'https://placehold.co/96x134/13151c/a1a1aa?text=MTG')}" alt="" loading="lazy" decoding="async"
+            onerror="this.src='https://placehold.co/96x134/13151c/a1a1aa?text=MTG'"
+            class="w-11 h-[62px] rounded-lg object-cover shrink-0 bg-obsidian-950 border border-white/10" />
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs font-semibold text-zinc-100 truncate">${escapeHtml(c.name)}</p>
+              <div class="flex items-center gap-0.5 shrink-0">${renderManaPips(c.mana_cost)}</div>
+            </div>
+            <p class="text-[11px] text-zinc-400 truncate">Du: ${item.freeQty}× frei · <span class="text-zinc-200 font-semibold">${formatEur(c.price_eur)}</span></p>
+            <div class="flex items-center flex-wrap gap-1">
+              ${item.onFriendWants ? `<span class="role-chip role-synergy">Auf ${escapeHtml(friend.ownerName)}s Wants!</span>` : `<span class="role-chip role-neutral">Fehlt ${escapeHtml(friend.ownerName)}</span>`}
+            </div>
+          </div>
+          <button onclick="event.stopPropagation(); toggleTradeCart('give', '${safeId}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold active:scale-95 ${
+            inCart ? 'bg-gold-400/20 border border-gold-400/50 text-gold-200' : 'bg-obsidian-850 border border-white/12 text-zinc-200'
+          }">${inCart ? '✓ Gebe ich' : '+ Geben'}</button>
+        </div>
+      `;
+    }).join('') + (myOffers.length > tradeUiState.limit ? `
+      <div class="pt-1 text-center">
+        <button onclick="loadMoreFriendCards()" class="px-4 py-2 rounded-xl bg-obsidian-900 border border-white/10 text-xs font-semibold text-zinc-300 active:scale-95">
+          Weitere ${Math.min(60, myOffers.length - tradeUiState.limit)} von ${myOffers.length - tradeUiState.limit} laden
+        </button>
+      </div>
+    ` : '');
+    return;
+  }
+
+  // Standard: Kumpel-Karten frei durchsuchen, filtern & inspizieren!
+  const filtered = (friend.cards || [])
+    .map(fc => {
+      const own = ownByName.get(fc.name.trim().toLowerCase());
+      const onMyWants = myWants.has(fc.name.trim().toLowerCase());
+      const syn = activeCmd && fc.oracle_text ? getSynergyInfo(fc, activeCmd) : { score: 0, rawScore: 0, kind: 'none', isLegal: true };
+      return { card: fc, own, onMyWants, syn };
+    })
+    .filter(({ card, own, onMyWants, syn }) => {
+      if (tradeUiState.onlyFree && card.freeQty <= 0) return false;
+      if (tradeUiState.colorFilter && !(card.color_identity || []).includes(tradeUiState.colorFilter)) return false;
+      if (tradeUiState.filter === 'missing' && (own || isBasicLand(card))) return false;
+      if (tradeUiState.filter === 'wants' && !onMyWants) return false;
+      if (tradeUiState.filter === 'synergy' && !(syn.isLegal && syn.kind === 'synergy' && syn.score >= 2)) return false;
+      if (q) {
+        const hay = `${card.name} ${card.type_line || ''} ${card.oracle_text || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (tradeUiState.sortBy === 'name') return a.card.name.localeCompare(b.card.name);
+      if (tradeUiState.sortBy === 'synergy') {
+        return (b.syn.rawScore - a.syn.rawScore) || ((b.card.price_eur || 0) - (a.card.price_eur || 0));
+      }
+      return (Number(b.onMyWants) - Number(a.onMyWants)) || ((b.card.price_eur || 0) - (a.card.price_eur || 0)) || a.card.name.localeCompare(b.card.name);
+    });
+
+  if (countEl) countEl.textContent = `${filtered.length} Treffer`;
+
+  if (filtered.length === 0) {
+    listWrap.innerHTML = `<div class="df-card rounded-2xl p-6 text-center text-xs text-zinc-400">Keine Karten bei ${escapeHtml(friend.ownerName)} passen zu deiner Suche oder deinem Filter.</div>`;
+    return;
+  }
+
+  const slice = filtered.slice(0, tradeUiState.limit);
+  listWrap.innerHTML = slice.map(({ card: fc, own, onMyWants, syn }) => {
+    const inCart = tradeUiState.getIds.has(fc.id);
+    const safeId = escapeAttr(fc.id);
+    const isDirectSyn = syn.isLegal && syn.kind === 'synergy' && syn.score > 0;
+
+    return `
+      <div onclick="openFriendCardModal('${safeId}')" class="df-list-item cursor-pointer df-card rounded-xl ${onMyWants ? 'border-gold-400/45' : isDirectSyn ? 'border-emerald-400/30' : ''} p-2.5 flex items-center gap-3 active:scale-[0.99] transition">
+        <img src="${escapeAttr(fc.image || 'https://placehold.co/96x134/13151c/a1a1aa?text=MTG')}" alt="${escapeAttr(fc.name)}" loading="lazy" decoding="async"
+          onerror="this.src='https://placehold.co/96x134/13151c/a1a1aa?text=MTG'"
+          class="w-11 h-[62px] rounded-lg object-cover shrink-0 bg-obsidian-950 border border-white/10" />
+        <div class="min-w-0 flex-1 space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-semibold text-zinc-100 truncate">${escapeHtml(fc.name)}</p>
+            <div class="flex items-center gap-0.5 shrink-0">${renderManaPips(fc.mana_cost)}</div>
+          </div>
+          <p class="text-[11px] text-zinc-400 truncate">${escapeHtml(fc.type_line || 'Karte')} · ${fc.freeQty}/${fc.quantity} frei · <span class="text-zinc-200 font-semibold">${formatEur(fc.price_eur)}</span></p>
+          <div class="flex items-center flex-wrap gap-1">
+            ${onMyWants ? `<span class="role-chip role-synergy">Deine Wants!</span>` : ''}
+            ${!own ? `<span class="role-chip role-ramp">Fehlt dir</span>` : `<span class="role-chip role-neutral">Du hast ${own.quantity}×</span>`}
+            ${isDirectSyn ? `<span class="role-chip role-synergy">${getRoleIconSvg('Synergie')}<span>${'★'.repeat(syn.score)}</span></span>` : ''}
+          </div>
+        </div>
+        <button onclick="event.stopPropagation(); toggleTradeCart('get', '${safeId}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold active:scale-95 ${
+          inCart ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200' : 'bg-obsidian-850 border border-white/12 text-zinc-200'
+        }">${inCart ? '✓ Merke' : '+ Tausch'}</button>
+      </div>
+    `;
+  }).join('') + (filtered.length > tradeUiState.limit ? `
+    <div class="pt-1 text-center">
+      <button onclick="loadMoreFriendCards()" class="px-4 py-2 rounded-xl bg-obsidian-900 border border-white/10 text-xs font-semibold text-zinc-300 active:scale-95">
+        Weitere ${Math.min(60, filtered.length - tradeUiState.limit)} von ${filtered.length - tradeUiState.limit} laden
+      </button>
+    </div>
+  ` : '');
+}
+
+function renderFriendsExplorer() {
+  const pane = document.getElementById('friends-collection-pane');
+  if (!pane) return;
+
+  const friend = getActiveFriendBinder();
+  const friends = friendBindersState.friends || [];
+  const showIo = !friend || tradeUiState.ioOpen;
+
+  const ioBoxHtml = showIo ? `
+    <div class="df-card rounded-2xl p-3.5 space-y-3 border border-emerald-400/25">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <p class="text-xs font-bold text-zinc-100">Tausch-Dateien teilen & laden</p>
+          <p class="text-[11px] text-zinc-400">100 % getrennt von deiner eigenen Sammlung</p>
+        </div>
+        ${friend ? `<button onclick="toggleFriendIoPanel()" class="text-[11px] text-zinc-400 hover:text-zinc-200 px-2 py-1 rounded-lg bg-white/5">Fertig</button>` : ''}
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div class="df-card-inset rounded-xl p-2.5 space-y-2">
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">1. Deine Karten für Kumpel</p>
+          <input id="trade-my-name-input" type="text" placeholder="Dein Name (z. B. Marco)" value="Marco"
+            class="w-full px-2.5 py-1.5 rounded-lg bg-obsidian-950 border border-white/10 text-xs text-zinc-100 focus:outline-none focus:border-gold-400/60" />
+          <div class="flex gap-1.5">
+            <button onclick="exportTradeFileForFriend(true)" class="flex-1 py-1.5 rounded-lg bg-zinc-100 text-obsidian-950 text-[11px] font-bold active:scale-95">Nur freie exportieren</button>
+            <button onclick="exportTradeFileForFriend(false)" class="px-2.5 py-1.5 rounded-lg bg-obsidian-850 border border-white/12 text-zinc-200 text-[11px] font-semibold active:scale-95">Alle</button>
+          </div>
+        </div>
+        <div class="df-card-inset rounded-xl p-2.5 space-y-2">
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-emerald-300">2. Kumpel-Binder einlesen</p>
+          <input id="trade-friend-name-input" type="text" placeholder="Name deines Kumpels (optional)"
+            class="w-full px-2.5 py-1.5 rounded-lg bg-obsidian-950 border border-white/10 text-xs text-zinc-100 focus:outline-none focus:border-emerald-400/60" />
+          <label class="block w-full text-center py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[11px] font-bold cursor-pointer active:scale-95">
+            <input type="file" accept=".json,.csv,application/json,text/csv" class="hidden" onchange="handleFriendFileImport(event)" />
+            Kumpel-Datei wählen (.json / .csv)
+          </label>
+        </div>
+      </div>
+      ${friend ? `
+        <div class="flex justify-end pt-1 border-t border-white/[0.06]">
+          <button onclick="deleteActiveFriendBinder()" class="text-[11px] font-semibold text-red-300 hover:text-red-200">
+            Binder „${escapeHtml(friend.ownerName)}“ entfernen
+          </button>
+        </div>
+      ` : ''}
+    </div>
+  ` : '';
 
   if (!friend) {
-    body.innerHTML = `
-      ${exportImportBar}
-      <div class="df-card-inset rounded-2xl p-6 text-center space-y-2">
-        <p class="text-xs font-semibold text-zinc-200">Noch kein Kumpel-Binder importiert</p>
-        <p class="text-[11px] text-zinc-400 leading-relaxed">
-          Schick deinem Kumpel oben deine Tausch-Datei (nur freie Karten oder alle) und lade seine Tausch-JSON oder ManaBox-CSV hier rein. Seine Karten landen in einer <strong>komplett getrennten Datenbank</strong>.
+    pane.innerHTML = `
+      ${ioBoxHtml}
+      <div class="df-card rounded-2xl p-6 text-center space-y-2">
+        <p class="text-sm font-bold text-zinc-100">Noch kein Kumpel-Binder geladen</p>
+        <p class="text-xs text-zinc-400 max-w-sm mx-auto leading-relaxed">
+          Sobald du die Tausch-JSON oder ManaBox-CSV eines Freundes lädst, kannst du seine Sammlung hier genauso frei durchsuchen, nach Farben & Synergien filtern und direkt Tausch-Vorschläge zusammenstellen.
         </p>
       </div>
     `;
     return;
   }
 
-  // Abgleich berechnen (rein lesend — 0 Schreibzugriff auf state.collection!)
-  const ownByName = new Map((state.collection || []).filter(c => !c.is_virtual_basic).map(c => [c.name.trim().toLowerCase(), c]));
-  const friendByName = new Map((friend.cards || []).map(c => [c.name.trim().toLowerCase(), c]));
-  const myWants = new Set((state.decks || []).flatMap(d => d.wants || []).map(w => String(w).trim().toLowerCase()));
-  const friendWants = new Set((friend.wants || []).map(w => String(w).trim().toLowerCase()));
-  const usageIndex = typeof buildDeckUsageIndex === 'function' ? buildDeckUsageIndex('__none__') : new Map();
-  const q = tradeUiState.search.trim().toLowerCase();
+  const sortLabel = tradeUiState.sortBy === 'synergy' ? 'Sort: Synergie' : tradeUiState.sortBy === 'name' ? 'Sort: A–Z' : 'Sort: Preis €';
+  const chipCls = (active) => `shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition active:scale-95 ${
+    active ? 'bg-emerald-400/20 border-emerald-400/55 text-emerald-200 font-semibold' : 'bg-obsidian-900 border-white/10 text-zinc-300'
+  }`;
 
-  // 1) Was der Kumpel hat & für mich spannend ist
-  const friendWantsHits = friend.cards.filter(fc => myWants.has(fc.name.trim().toLowerCase()) && fc.freeQty > 0);
-  const friendNewForMe = friend.cards
-    .filter(fc => !ownByName.has(fc.name.trim().toLowerCase()) && fc.freeQty > 0 && !isBasicLand(fc))
-    .map(fc => {
-      const syn = activeCmd && fc.oracle_text ? getSynergyInfo(fc, activeCmd) : { score: 0, kind: 'none', isLegal: true };
-      return { card: fc, syn };
-    })
-    .sort((a, b) => (b.syn.score - a.syn.score) || ((b.card.price_eur || 0) - (a.card.price_eur || 0)));
-
-  const synergyHits = friendNewForMe.filter(x => x.syn.kind === 'synergy' && x.syn.score >= 2);
-
-  // 2) Was ICH frei habe & der Kumpel noch nicht besitzt (oder auf seiner Wants-Liste hat)
-  const myFreeOffers = (state.collection || [])
-    .filter(c => !c.is_virtual_basic && !isBasicLand(c) && !isDemoCard(c))
-    .map(c => {
-      const rec = usageIndex.get(c.id) || { usedElsewhere: 0, usedInActive: 0 };
-      const freeQty = Math.max(0, (c.quantity || 1) - (rec.usedElsewhere || 0) - (rec.usedInActive || 0));
-      const onFriendWants = friendWants.has(c.name.trim().toLowerCase());
-      const friendMissing = !friendByName.has(c.name.trim().toLowerCase());
-      return { card: c, freeQty, onFriendWants, friendMissing };
-    })
-    .filter(x => x.freeQty > 0 && (x.onFriendWants || x.friendMissing))
-    .sort((a, b) => (Number(b.onFriendWants) - Number(a.onFriendWants)) || ((b.card.price_eur || 0) - (a.card.price_eur || 0)));
-
-  const myHitsForFriend = myFreeOffers.filter(x => x.onFriendWants);
-
-  const renderFriendCardRow = (fc, badge = '') => {
-    const inCart = tradeUiState.getIds.has(fc.id);
-    return `
-      <div class="df-card-inset rounded-xl p-2.5 flex items-center gap-2.5">
-        <img src="${escapeAttr(fc.image || 'https://placehold.co/64x90/13151c/a1a1aa?text=MTG')}" alt="" loading="lazy"
-          onerror="this.src='https://placehold.co/64x90/13151c/a1a1aa?text=MTG'"
-          class="w-9 h-[50px] rounded-md object-cover shrink-0 bg-obsidian-950 border border-white/10" />
-        <div class="min-w-0 flex-1">
-          <p class="text-xs font-semibold text-zinc-100 truncate">${escapeHtml(fc.name)}</p>
-          <div class="flex items-center flex-wrap gap-1 mt-0.5 text-[10px] text-zinc-400">
-            <span>${fc.freeQty}× frei</span>
-            <span>·</span>
-            <span class="text-zinc-200 font-semibold">${formatEur(fc.price_eur)}</span>
-            ${badge}
-          </div>
-        </div>
-        <button onclick="toggleTradeCart('get', '${escapeAttr(fc.id)}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold active:scale-95 ${
-          inCart ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-300' : 'bg-obsidian-850 border border-white/12 text-zinc-200'
-        }">${inCart ? '✓ Gewählt' : '+ Bekommen'}</button>
-      </div>
-    `;
-  };
-
-  const renderMyOfferRow = (item) => {
-    const c = item.card;
-    const inCart = tradeUiState.giveIds.has(c.id);
-    return `
-      <div class="df-card-inset rounded-xl p-2.5 flex items-center gap-2.5">
-        <img src="${escapeAttr(c.image || 'https://placehold.co/64x90/13151c/a1a1aa?text=MTG')}" alt="" loading="lazy"
-          onerror="this.src='https://placehold.co/64x90/13151c/a1a1aa?text=MTG'"
-          class="w-9 h-[50px] rounded-md object-cover shrink-0 bg-obsidian-950 border border-white/10" />
-        <div class="min-w-0 flex-1">
-          <p class="text-xs font-semibold text-zinc-100 truncate">${escapeHtml(c.name)}</p>
-          <div class="flex items-center flex-wrap gap-1 mt-0.5 text-[10px] text-zinc-400">
-            <span>Du: ${item.freeQty}× frei</span>
-            <span>·</span>
-            <span class="text-zinc-200 font-semibold">${formatEur(c.price_eur)}</span>
-            ${item.onFriendWants ? `<span class="px-1.5 py-0.5 rounded bg-gold-400/20 text-gold-300 font-bold">Auf seiner Wants!</span>` : ''}
-          </div>
-        </div>
-        <button onclick="toggleTradeCart('give', '${escapeAttr(c.id)}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold active:scale-95 ${
-          inCart ? 'bg-gold-400/20 border border-gold-400/50 text-gold-200' : 'bg-obsidian-850 border border-white/12 text-zinc-200'
-        }">${inCart ? '✓ Biete ich' : '+ Geben'}</button>
-      </div>
-    `;
-  };
-
-  let listContent = '';
-  if (tradeUiState.tab === 'matches') {
-    const wantsSection = `
-      <div class="space-y-1.5">
-        <p class="text-[10px] font-semibold uppercase tracking-wider text-gold-300">Wants-Treffer (${friendWantsHits.length + myHitsForFriend.length})</p>
-        ${friendWantsHits.length === 0 && myHitsForFriend.length === 0
-          ? `<p class="text-[11px] text-zinc-500">Keine direkten Wants-Überschneidungen gefunden.</p>`
-          : `${friendWantsHits.map(fc => renderFriendCardRow(fc, '<span class="px-1.5 py-0.5 rounded bg-gold-400/20 text-gold-300 font-bold">Deine Wants!</span>')).join('')}
-             ${myHitsForFriend.map(renderMyOfferRow).join('')}`}
-      </div>
-    `;
-    const synSection = activeCmd ? `
-      <div class="space-y-1.5 pt-2 border-t border-white/[0.08]">
-        <p class="text-[10px] font-semibold uppercase tracking-wider text-emerald-300">Top-Synergie für ${escapeHtml(activeCmd.name.split(',')[0])} (${synergyHits.length})</p>
-        ${synergyHits.length === 0
-          ? `<p class="text-[11px] text-zinc-500">Keine fehlenden Synergie-Treffer im Binder von ${escapeHtml(friend.ownerName)}.</p>`
-          : synergyHits.slice(0, 25).map(({ card, syn }) => renderFriendCardRow(card, `<span class="px-1.5 py-0.5 rounded bg-gold-400/15 text-gold-300 font-bold">${'★'.repeat(syn.score)}</span>`)).join('')}
-      </div>
-    ` : '';
-    listContent = wantsSection + synSection;
-  } else if (tradeUiState.tab === 'friendHas') {
-    const filtered = friendNewForMe.filter(({ card }) => !q || card.name.toLowerCase().includes(q));
-    listContent = filtered.length === 0
-      ? `<p class="text-xs text-zinc-500 text-center py-4">Keine fehlenden freien Karten gefunden.</p>`
-      : filtered.slice(0, 60).map(({ card, syn }) => renderFriendCardRow(card, syn.kind === 'synergy' && syn.score > 0 ? `<span class="text-gold-300">${'★'.repeat(syn.score)}</span>` : '')).join('');
-  } else if (tradeUiState.tab === 'iOffer') {
-    const filtered = myFreeOffers.filter(({ card }) => !q || card.name.toLowerCase().includes(q));
-    listContent = filtered.length === 0
-      ? `<p class="text-xs text-zinc-500 text-center py-4">Keine freien Karten gefunden, die ${escapeHtml(friend.ownerName)} noch fehlen.</p>`
-      : filtered.slice(0, 60).map(renderMyOfferRow).join('');
-  } else {
-    const filtered = friend.cards.filter(c => !q || c.name.toLowerCase().includes(q));
-    listContent = filtered.length === 0
-      ? `<p class="text-xs text-zinc-500 text-center py-4">Keine Treffer.</p>`
-      : filtered.slice(0, 60).map(fc => renderFriendCardRow(fc, ownByName.has(fc.name.trim().toLowerCase()) ? '<span class="text-zinc-500">Hast du schon</span>' : '<span class="text-emerald-300">Neu für dich</span>')).join('');
-  }
-
-  // Fairer €-Tausch-Rechner Balken
-  const ownMap = new Map((state.collection || []).map(c => [c.id, c]));
-  const frMap = new Map((friend.cards || []).map(c => [c.id, c]));
-  const giveSum = [...tradeUiState.giveIds].reduce((a, id) => a + (Number(ownMap.get(id)?.price_eur) || 0), 0);
-  const getSum = [...tradeUiState.getIds].reduce((a, id) => a + (Number(frMap.get(id)?.price_eur) || 0), 0);
-  const diff = getSum - giveSum;
-  const hasCart = tradeUiState.giveIds.size > 0 || tradeUiState.getIds.size > 0;
-
-  body.innerHTML = `
-    ${exportImportBar}
-
-    <div class="flex items-center justify-between gap-2 flex-wrap">
-      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-        ${friendBindersState.friends.map(f => `
-          <button onclick="selectFriendBinder('${escapeAttr(f.id)}')" class="shrink-0 px-2.5 py-1 rounded-lg border text-[11px] font-semibold active:scale-95 ${
-            f.id === friend.id ? 'bg-zinc-100 border-zinc-100 text-obsidian-950' : 'bg-obsidian-950 border-white/10 text-zinc-300'
-          }">${escapeHtml(f.ownerName)} (${f.cards.length})</button>
+  pane.innerHTML = `
+    <!-- Kumpel-Auswahl & Getrennt-Badge -->
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1">
+        ${friends.map(f => `
+          <button onclick="selectFriendBinder('${escapeAttr(f.id)}')" class="shrink-0 px-3 py-1.5 rounded-xl border text-xs font-semibold active:scale-95 transition ${
+            f.id === friend.id
+              ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
+              : 'bg-obsidian-900 border-white/10 text-zinc-300'
+          }">${escapeHtml(f.ownerName)} <span class="opacity-70 font-normal">(${f.cards.length})</span></button>
         `).join('')}
       </div>
-      <button onclick="deleteActiveFriendBinder()" class="px-2 py-1 rounded-lg bg-red-500/10 border border-red-500/25 text-[10px] font-semibold text-red-300 active:scale-95">
-        Binder löschen
+      <button onclick="toggleFriendIoPanel()" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-obsidian-900 border border-white/12 text-[11px] font-semibold text-zinc-200 active:scale-95">
+        ${showIo ? 'Schließen' : '+ Import / Export'}
       </button>
     </div>
 
-    <div class="df-segmented grid-cols-4">
-      <button onclick="setTradeTab('matches')" class="df-seg-btn ${tradeUiState.tab === 'matches' ? 'active' : ''}">Treffer</button>
-      <button onclick="setTradeTab('friendHas')" class="df-seg-btn ${tradeUiState.tab === 'friendHas' ? 'active' : ''}">Fehlt dir</button>
-      <button onclick="setTradeTab('iOffer')" class="df-seg-btn ${tradeUiState.tab === 'iOffer' ? 'active' : ''}">Du bietest</button>
-      <button onclick="setTradeTab('all')" class="df-seg-btn ${tradeUiState.tab === 'all' ? 'active' : ''}">Alle</button>
+    ${ioBoxHtml}
+
+    <!-- IMMER SICHTBARE SUCHE (Name, Kartentyp, Effekt-Text!) -->
+    <div class="relative">
+      <svg class="w-4 h-4 text-emerald-400/70 absolute left-3.5 top-1/2 -translate-y-1/2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+      </svg>
+      <input
+        id="friends-search-input"
+        type="text"
+        value="${escapeAttr(tradeUiState.search)}"
+        oninput="handleFriendSearchInput(this.value)"
+        placeholder="In ${escapeAttr(friend.ownerName)}s Karten, Typ oder Effekt suchen..."
+        class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-obsidian-900 border border-emerald-400/25 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-400/65 transition"
+      />
     </div>
 
-    ${tradeUiState.tab !== 'matches' ? `
-      <input type="text" value="${escapeAttr(tradeUiState.search)}" oninput="setTradeSearch(this.value)" placeholder="Karten im Tausch-Vergleich filtern..."
-        class="w-full px-3 py-2 rounded-xl bg-obsidian-950 border border-white/10 text-xs text-zinc-100 focus:outline-none focus:border-gold-400/60" />
-    ` : ''}
+    <!-- Filter-Chips & Farben -->
+    <div class="space-y-2">
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+        <button onclick="setFriendFilter('all')" class="${chipCls(tradeUiState.filter === 'all')}">Alle</button>
+        <button onclick="setFriendFilter('missing')" class="${chipCls(tradeUiState.filter === 'missing')}">Fehlt mir</button>
+        <button onclick="setFriendFilter('synergy')" class="${chipCls(tradeUiState.filter === 'synergy')}">Top für mein Deck</button>
+        <button onclick="setFriendFilter('wants')" class="${chipCls(tradeUiState.filter === 'wants')}">Wants-Treffer</button>
+        <button onclick="setFriendFilter('iOffer')" class="${chipCls(tradeUiState.filter === 'iOffer')}">Ich kann bieten</button>
+      </div>
 
-    <div class="space-y-1.5 max-h-[38vh] overflow-y-auto pr-0.5">
-      ${listContent}
-    </div>
-
-    ${hasCart ? `
-      <div class="rounded-xl bg-obsidian-950 border border-gold-400/40 p-3 space-y-2">
-        <div class="flex items-center justify-between text-xs">
-          <span class="text-zinc-300">Du gibst (${tradeUiState.giveIds.size}): <strong class="text-gold-300">${formatEur(giveSum)}</strong></span>
-          <span class="text-zinc-300">${escapeHtml(friend.ownerName)} (${tradeUiState.getIds.size}): <strong class="text-emerald-300">${formatEur(getSum)}</strong></span>
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-1.5">
+          ${['W', 'U', 'B', 'R', 'G'].map(c => `
+            <button onclick="toggleFriendColorFilter('${c}')" class="w-7 h-7 rounded-full flex items-center justify-center transition active:scale-90 ${
+              tradeUiState.colorFilter === c ? 'ring-2 ring-emerald-400 scale-110' : 'opacity-45 hover:opacity-85'
+            }"><span class="mana-pip pip-${c}">${c}</span></button>
+          `).join('')}
         </div>
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-semibold ${Math.abs(diff) <= 1 ? 'text-emerald-300' : 'text-zinc-300'}">
-            ${Math.abs(diff) <= 1 ? 'Sehr fairer Tausch!' : `Differenz: ${diff > 0 ? '+' : ''}${formatEur(diff)}`}
-          </span>
-          <div class="flex gap-1.5">
-            <button onclick="clearTradeCart()" class="px-2.5 py-1 rounded-lg bg-white/10 text-[10px] font-semibold text-zinc-300">Reset</button>
-            <button onclick="copyTradeProposal()" class="px-3 py-1 rounded-lg bg-zinc-100 text-obsidian-950 text-[10px] font-bold">Vorschlag kopieren</button>
-          </div>
+        <div class="flex items-center gap-1.5">
+          <button onclick="toggleFriendOnlyFree()" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold active:scale-95 ${
+            tradeUiState.onlyFree ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200' : 'bg-obsidian-900 border-white/10 text-zinc-400'
+          }">Nur frei</button>
+          <button onclick="cycleFriendSort()" class="px-2.5 py-1 rounded-lg bg-obsidian-900 border border-white/10 text-[11px] font-semibold text-zinc-300 active:scale-95">${sortLabel}</button>
         </div>
       </div>
-    ` : ''}
+    </div>
+
+    <!-- Ruhige Status-Zeile -->
+    <div class="px-3 py-1.5 rounded-xl bg-emerald-500/[0.08] border border-emerald-400/20 flex items-center justify-between text-[11px]">
+      <span class="text-emerald-200/90 font-medium truncate">Getrennte DB: <strong>${escapeHtml(friend.ownerName)}</strong> · Antippen für Details</span>
+      <span id="friends-match-count" class="text-emerald-300 font-semibold tabular-nums shrink-0">0 Treffer</span>
+    </div>
+
+    <!-- Live Tausch-Rechner Balken (erscheint nur wenn Karten gemerkt sind) -->
+    <div id="friends-trade-bar-wrap"></div>
+
+    <!-- Vollflächige Kartenliste -->
+    <div id="friends-results-wrap" class="space-y-2"></div>
   `;
+
+  renderFriendsTradeBar();
+  renderFriendsCardListOnly();
+}
+
+// Kompatibilitäts-Alias
+function renderTradeModal() {
+  renderFriendsExplorer();
 }
