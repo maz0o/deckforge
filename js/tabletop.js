@@ -106,11 +106,13 @@ const tabletopState = {
   wakeLockEnabled: false,
   editingPlayerIdx: null,
   player1SyncedFromDeck: false,
+  monarchIdx: null, // null | 0..3
+  dayNight: null, // null | 'day' | 'night'
   players: [
-    { name: 'Du', deckName: '', colors: ['W', 'B'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, poison: 0, tax: 0, delta: 0 },
-    { name: 'Spieler 2', deckName: '', colors: ['R'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, poison: 0, tax: 0, delta: 0 },
-    { name: 'Spieler 3', deckName: '', colors: ['B'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, poison: 0, tax: 0, delta: 0 },
-    { name: 'Spieler 4', deckName: '', colors: ['U', 'G'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, poison: 0, tax: 0, delta: 0 }
+    { name: 'Du', deckName: '', colors: ['W', 'B'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, cmdFrom: [0, 0, 0, 0], poison: 0, tax: 0, delta: 0, lifeHistory: [] },
+    { name: 'Spieler 2', deckName: '', colors: ['R'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, cmdFrom: [0, 0, 0, 0], poison: 0, tax: 0, delta: 0, lifeHistory: [] },
+    { name: 'Spieler 3', deckName: '', colors: ['B'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, cmdFrom: [0, 0, 0, 0], poison: 0, tax: 0, delta: 0, lifeHistory: [] },
+    { name: 'Spieler 4', deckName: '', colors: ['U', 'G'], commanderId: null, commanderName: '', commanderImage: '', life: 40, cmdDmg: 0, cmdFrom: [0, 0, 0, 0], poison: 0, tax: 0, delta: 0, lifeHistory: [] }
   ],
   expandedPlayerExtras: null,
   diceType: 'd20', // 'd20' | 'd6' | 'coin'
@@ -1723,7 +1725,19 @@ function adjustPlayerLife(idx, delta) {
 
   clearTimeout(playerDeltaTimers[idx]);
   playerDeltaTimers[idx] = setTimeout(() => {
+    const settled = p.delta;
     p.delta = 0;
+    if (settled !== 0) {
+      if (!Array.isArray(p.lifeHistory)) p.lifeHistory = [];
+      p.lifeHistory.push(settled);
+      if (p.lifeHistory.length > 5) p.lifeHistory = p.lifeHistory.slice(-5);
+      const hEl = document.getElementById(`tt-life-history-${idx}`);
+      if (hEl) {
+        hEl.innerHTML = renderPlayerLifeHistoryHtml(p.lifeHistory);
+        hEl.classList.remove('opacity-0');
+        hEl.classList.add('opacity-100');
+      }
+    }
     const dEl = document.getElementById(`tt-life-delta-${idx}`);
     if (dEl) {
       dEl.textContent = '';
@@ -1732,10 +1746,42 @@ function adjustPlayerLife(idx, delta) {
   }, 1500);
 }
 
+function renderPlayerLifeHistoryHtml(history) {
+  if (!Array.isArray(history) || history.length === 0) return '';
+  return history.map((v, i) => {
+    const isLatest = i === history.length - 1;
+    const tone = v > 0
+      ? (isLatest ? 'text-emerald-300' : 'text-emerald-300/65')
+      : (isLatest ? 'text-red-300' : 'text-red-300/65');
+    return `<span class="${tone}">${v > 0 ? `+${v}` : v}</span>`;
+  }).join('<span class="text-white/25 mx-1">·</span>');
+}
+
 function adjustPlayerCounter(idx, field, delta) {
   const p = tabletopState.players[idx];
   if (!p) return;
   p[field] = Math.max(0, (p[field] || 0) + delta);
+  renderTabletop();
+}
+
+function adjustPlayerCmdDmgFrom(targetIdx, sourceIdx, delta) {
+  const p = tabletopState.players[targetIdx];
+  if (!p) return;
+  if (!Array.isArray(p.cmdFrom) || p.cmdFrom.length < 4) p.cmdFrom = [0, 0, 0, 0];
+  p.cmdFrom[sourceIdx] = Math.max(0, (p.cmdFrom[sourceIdx] || 0) + delta);
+  p.cmdDmg = Math.max(...p.cmdFrom);
+  renderTabletop();
+}
+
+function togglePlayerMonarch(idx) {
+  tabletopState.monarchIdx = tabletopState.monarchIdx === idx ? null : idx;
+  renderTabletop();
+}
+
+function cycleTabletopDayNight() {
+  if (tabletopState.dayNight === null) tabletopState.dayNight = 'day';
+  else if (tabletopState.dayNight === 'day') tabletopState.dayNight = 'night';
+  else tabletopState.dayNight = null;
   renderTabletop();
 }
 
@@ -1749,11 +1795,15 @@ function resetTabletopGame() {
   tabletopState.players.forEach((p, i) => {
     p.life = startLp;
     p.cmdDmg = 0;
+    p.cmdFrom = [0, 0, 0, 0];
     p.poison = 0;
     p.tax = 0;
     p.delta = 0;
+    p.lifeHistory = [];
     clearTimeout(playerDeltaTimers[i]);
   });
+  tabletopState.monarchIdx = null;
+  tabletopState.dayNight = null;
   tabletopState.expandedPlayerExtras = null;
   tabletopState.highRollResults = null;
   renderTabletop();
@@ -2335,17 +2385,41 @@ function renderTabletop() {
     const playersHtml = tabletopState.players.slice(0, count).map((p, idx) => {
       const shouldRotate = tabletopState.flipTop && ((count === 2 && idx === 0) || (count === 4 && idx < 2));
       const isExpanded = tabletopState.expandedPlayerExtras === idx;
+      const isMonarch = tabletopState.monarchIdx === idx;
+      const cmdFromArr = Array.isArray(p.cmdFrom) && p.cmdFrom.length === 4 ? p.cmdFrom : [0, 0, 0, 0];
+      const maxCmdDmg = count === 4 ? Math.max(p.cmdDmg || 0, ...cmdFromArr) : (p.cmdDmg || 0);
       const dangerLife = p.life <= 10;
-      const dangerCmd = p.cmdDmg >= 15;
+      const dangerCmd = maxCmdDmg >= 15;
+      const lethalCmd = maxCmdDmg >= 21;
       const dangerPoison = p.poison >= 7;
       const safeImg = toScryfallArtCrop(p.commanderImage || '').replace(/'/g, '%27').replace(/"/g, '%22');
       const manaBg = buildPlayerManaBackground(p.colors);
       const landSummary = getColorComboLabel(p.colors);
+      const historyHtml = renderPlayerLifeHistoryHtml(p.lifeHistory);
+      const crownSvg = '<svg class="w-3 h-3 text-gold-300 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-label="Monarch"><path d="M3 17l2-9 5 4 2-6 2 6 5-4 2 9H3zm1 3h16v-1.5H4V20z"/></svg>';
 
       const tapVariant = isFs ? (count === 4 ? 'is-compact' : 'is-fullscreen') : (count === 4 ? 'is-compact' : '');
       const lifeSizeClass = isFs
         ? (count === 1 ? 'text-[116px] sm:text-[138px]' : count === 2 ? 'text-[92px] sm:text-[112px]' : 'text-[66px] sm:text-[78px]')
         : (count === 1 ? 'text-8xl' : count === 4 ? 'text-5xl' : 'text-7xl');
+
+      const opponentCmdRowsHtml = count === 4
+        ? tabletopState.players.slice(0, 4).map((opp, oIdx) => {
+            if (oIdx === idx) return '';
+            const val = cmdFromArr[oIdx] || 0;
+            const oppTone = val >= 21 ? 'border-red-500/60 text-red-300' : val >= 15 ? 'border-amber-400/50 text-amber-300' : 'border-white/10 text-zinc-100';
+            return `
+              <div class="rounded-lg bg-black/70 border ${oppTone} px-1.5 py-1 flex items-center justify-between gap-1">
+                <span class="text-[9px] text-zinc-300 truncate max-w-[44px]">${escapeHtml((opp.name || `S${oIdx + 1}`).split(' ')[0])}</span>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button onclick="adjustPlayerCmdDmgFrom(${idx}, ${oIdx}, -1)" class="w-5 h-5 rounded bg-white/10 text-[11px] font-bold">−</button>
+                  <span class="text-[11px] font-bold tabular-nums w-4 text-center">${val}</span>
+                  <button onclick="adjustPlayerCmdDmgFrom(${idx}, ${oIdx}, 1)" class="w-5 h-5 rounded bg-white/10 text-[11px] font-bold">+</button>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : '';
 
       return `
         <div id="tt-player-card-${idx}" class="relative ${isFs ? 'rounded-none border-0 h-full min-h-0' : `rounded-2xl border ${dangerLife ? 'border-red-500/55' : 'border-white/15'} min-h-[225px] ${count === 1 ? 'min-h-[410px]' : ''}`} bg-obsidian-950 flex flex-col justify-between overflow-hidden isolate ${shouldRotate ? 'rotate-180' : ''}">
@@ -2372,53 +2446,73 @@ function renderTabletop() {
 
           <!-- Header: Spielername + antippbare Mana-Farben/Commander-Konfig + Extras -->
           <div class="relative z-10 flex items-center justify-between gap-1.5 ${isFs ? 'px-4 pt-safe' : 'px-3 pt-2.5'} pointer-events-none">
-            <button onclick="openTabletopPlayerModal(${idx})" class="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/55 backdrop-blur-md border border-white/18 hover:border-gold-400/50 active:scale-95 transition min-w-0 max-w-[68%]">
+            <button onclick="openTabletopPlayerModal(${idx})" class="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/55 backdrop-blur-md border ${isMonarch ? 'border-gold-400/60' : 'border-white/18'} hover:border-gold-400/50 active:scale-95 transition min-w-0 max-w-[66%]">
               <span class="flex items-center gap-0.5 shrink-0">${renderIdentityPips(p.colors)}</span>
+              ${isMonarch ? crownSvg : ''}
               <span class="text-xs font-semibold text-zinc-100 truncate">${escapeHtml(p.name)}</span>
               <span class="text-[10px] text-gold-300/85 shrink-0">${p.commanderImage ? '▾' : '· CMD ▾'}</span>
             </button>
-            <button onclick="togglePlayerExtras(${idx})" class="pointer-events-auto px-2.5 py-1.5 rounded-xl bg-black/50 backdrop-blur-md border border-white/12 text-[11px] font-semibold text-zinc-200 active:scale-95 shrink-0">
-              ${p.cmdDmg > 0 || p.poison > 0 || p.tax > 0 ? `CMD ${p.cmdDmg} · G ${p.poison}` : 'Details ▾'}
+            <button onclick="togglePlayerExtras(${idx})" class="pointer-events-auto px-2.5 py-1.5 rounded-xl bg-black/50 backdrop-blur-md border ${lethalCmd ? 'border-red-500/60 text-red-200' : dangerCmd ? 'border-amber-400/45 text-amber-200' : 'border-white/12 text-zinc-200'} text-[11px] font-semibold active:scale-95 shrink-0">
+              ${maxCmdDmg > 0 || p.poison > 0 || p.tax > 0 ? `CMD ${maxCmdDmg}${p.poison > 0 ? ` · G ${p.poison}` : ''}` : 'Details ▾'}
             </button>
           </div>
 
-          <!-- Zentrale riesige Lebenspunkte (klickdurchlässig auf die großen -/+ Hälften!) -->
-          <div class="relative z-10 flex flex-col items-center justify-center pointer-events-none my-auto py-2">
+          <!-- Zentrale riesige Lebenspunkte + ruhiger Lebens-Verlauf -->
+          <div class="relative z-10 flex flex-col items-center justify-center pointer-events-none my-auto py-1">
             <div id="tt-life-val-${idx}" class="df-life-total ${lifeSizeClass} font-extrabold ${dangerLife ? 'text-red-400' : 'text-white'}">
               ${p.life}
             </div>
-            <div id="tt-life-delta-${idx}" class="h-5 text-sm font-bold tabular-nums mt-1 ${p.delta > 0 ? 'text-emerald-300 opacity-100' : p.delta < 0 ? 'text-red-300 opacity-100' : 'opacity-0'}">
+            <div id="tt-life-delta-${idx}" class="h-5 text-sm font-bold tabular-nums mt-0.5 ${p.delta > 0 ? 'text-emerald-300 opacity-100' : p.delta < 0 ? 'text-red-300 opacity-100' : 'opacity-0'}">
               ${p.delta > 0 ? `+${p.delta}` : p.delta < 0 ? `${p.delta}` : ''}
+            </div>
+            <div id="tt-life-history-${idx}" class="h-4 text-[10px] font-semibold tabular-nums tracking-tight transition-opacity ${historyHtml ? 'opacity-100' : 'opacity-0'}">
+              ${historyHtml}
             </div>
           </div>
 
-          <!-- Footer: saubere -5 / +5 Schnell-Pills & Land-Label (oder CMD/Gift/Tax Extras) -->
+          <!-- Footer: saubere -5 / +5 Schnell-Pills & Land-Label (oder CMD/Gift/Tax/Monarch Extras) -->
           <div class="relative z-10 ${isFs ? 'px-4 pb-4' : 'px-3 pb-2.5'} pointer-events-none">
             ${isExpanded ? `
-              <div class="pointer-events-auto grid grid-cols-3 gap-1.5 pt-2 border-t border-white/12 text-center">
-                <div class="rounded-lg bg-black/65 backdrop-blur-sm border ${dangerCmd ? 'border-amber-400/50' : 'border-white/10'} p-1.5 space-y-1">
-                  <p class="text-[9px] uppercase tracking-wider text-zinc-400">CMD-Dmg</p>
-                  <div class="flex items-center justify-between gap-1">
-                    <button onclick="adjustPlayerCounter(${idx}, 'cmdDmg', -1)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">−</button>
-                    <span class="text-xs font-bold tabular-nums ${dangerCmd ? 'text-amber-300' : 'text-zinc-100'}">${p.cmdDmg}</span>
-                    <button onclick="adjustPlayerCounter(${idx}, 'cmdDmg', 1)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">+</button>
+              <div class="pointer-events-auto space-y-1.5 pt-2 border-t border-white/12">
+                ${count === 4 ? `
+                  <div class="space-y-1">
+                    <p class="text-[9px] uppercase tracking-wider text-zinc-400 text-left px-0.5">CMD-Schaden pro Gegner (21 = raus)</p>
+                    <div class="grid grid-cols-1 gap-1">${opponentCmdRowsHtml}</div>
                   </div>
-                </div>
-                <div class="rounded-lg bg-black/65 backdrop-blur-sm border ${dangerPoison ? 'border-emerald-400/50' : 'border-white/10'} p-1.5 space-y-1">
-                  <p class="text-[9px] uppercase tracking-wider text-zinc-400">Gift</p>
-                  <div class="flex items-center justify-between gap-1">
-                    <button onclick="adjustPlayerCounter(${idx}, 'poison', -1)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">−</button>
-                    <span class="text-xs font-bold tabular-nums ${dangerPoison ? 'text-emerald-300' : 'text-zinc-100'}">${p.poison}</span>
-                    <button onclick="adjustPlayerCounter(${idx}, 'poison', 1)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">+</button>
+                ` : ''}
+                <div class="grid ${count === 4 ? 'grid-cols-3' : 'grid-cols-4'} gap-1.5 text-center">
+                  ${count !== 4 ? `
+                    <div class="rounded-lg bg-black/65 backdrop-blur-sm border ${dangerCmd ? 'border-amber-400/50' : 'border-white/10'} p-1.5 space-y-1">
+                      <p class="text-[9px] uppercase tracking-wider text-zinc-400">CMD-Dmg</p>
+                      <div class="flex items-center justify-between gap-1">
+                        <button onclick="adjustPlayerCounter(${idx}, 'cmdDmg', -1)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">−</button>
+                        <span class="text-xs font-bold tabular-nums ${dangerCmd ? 'text-amber-300' : 'text-zinc-100'}">${p.cmdDmg}</span>
+                        <button onclick="adjustPlayerCounter(${idx}, 'cmdDmg', 1)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">+</button>
+                      </div>
+                    </div>
+                  ` : ''}
+                  <div class="rounded-lg bg-black/65 backdrop-blur-sm border ${dangerPoison ? 'border-emerald-400/50' : 'border-white/10'} p-1.5 space-y-1">
+                    <p class="text-[9px] uppercase tracking-wider text-zinc-400">Gift</p>
+                    <div class="flex items-center justify-between gap-1">
+                      <button onclick="adjustPlayerCounter(${idx}, 'poison', -1)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">−</button>
+                      <span class="text-xs font-bold tabular-nums ${dangerPoison ? 'text-emerald-300' : 'text-zinc-100'}">${p.poison}</span>
+                      <button onclick="adjustPlayerCounter(${idx}, 'poison', 1)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">+</button>
+                    </div>
                   </div>
-                </div>
-                <div class="rounded-lg bg-black/65 backdrop-blur-sm border border-white/10 p-1.5 space-y-1">
-                  <p class="text-[9px] uppercase tracking-wider text-zinc-400">Tax</p>
-                  <div class="flex items-center justify-between gap-1">
-                    <button onclick="adjustPlayerCounter(${idx}, 'tax', -2)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">−</button>
-                    <span class="text-xs font-bold tabular-nums text-gold-300">+${p.tax}</span>
-                    <button onclick="adjustPlayerCounter(${idx}, 'tax', 2)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">+</button>
+                  <div class="rounded-lg bg-black/65 backdrop-blur-sm border border-white/10 p-1.5 space-y-1">
+                    <p class="text-[9px] uppercase tracking-wider text-zinc-400">Tax</p>
+                    <div class="flex items-center justify-between gap-1">
+                      <button onclick="adjustPlayerCounter(${idx}, 'tax', -2)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">−</button>
+                      <span class="text-xs font-bold tabular-nums text-gold-300">+${p.tax}</span>
+                      <button onclick="adjustPlayerCounter(${idx}, 'tax', 2)" class="w-6 h-6 rounded bg-white/10 text-xs font-bold">+</button>
+                    </div>
                   </div>
+                  <button onclick="togglePlayerMonarch(${idx})" class="rounded-lg backdrop-blur-sm border p-1.5 flex flex-col items-center justify-center gap-0.5 active:scale-95 transition ${
+                    isMonarch ? 'bg-gold-400/20 border-gold-400/55 text-gold-200' : 'bg-black/65 border-white/10 text-zinc-400 hover:text-zinc-200'
+                  }">
+                    ${crownSvg}
+                    <span class="text-[9px] font-semibold uppercase tracking-wider">${isMonarch ? 'Monarch' : 'Krone'}</span>
+                  </button>
                 </div>
               </div>
             ` : `
@@ -2462,6 +2556,9 @@ function renderTabletop() {
               <button onclick="toggleTabletopFlip()" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-200 active:scale-95">↻ Gegenüber: ${tabletopState.flipTop ? 'An' : 'Aus'}</button>
               <button onclick="toggleTabletopFx()" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-200 active:scale-95">FX: ${tabletopState.fxEnabled ? 'An' : 'Aus'}</button>
               <button onclick="toggleTabletopSound()" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-200 active:scale-95">Ton: ${tabletopState.soundEnabled ? 'An' : 'Aus'}</button>
+              <button onclick="cycleTabletopDayNight()" class="col-span-2 py-2 rounded-xl bg-black/50 border ${tabletopState.dayNight ? 'border-gold-400/45 text-gold-200' : 'border-white/12 text-zinc-300'} text-xs font-semibold active:scale-95">
+                Tag / Nacht: ${tabletopState.dayNight === 'day' ? 'Tag' : tabletopState.dayNight === 'night' ? 'Nacht' : 'Aus'}
+              </button>
             </div>
             <div class="grid grid-cols-2 gap-1.5 pt-1">
               <button onclick="exitTabletopFullscreen()" class="py-2.5 rounded-xl bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-[0.99]">
@@ -2481,6 +2578,11 @@ function renderTabletop() {
         </div>
         <div class="fixed ${hubPos} z-[60]">
           <div class="df-fs-pill">
+            ${tabletopState.dayNight ? `
+              <button onclick="cycleTabletopDayNight()" class="df-fs-pill-btn text-gold-300 bg-gold-400/15 px-2.5 text-[10px]">
+                ${tabletopState.dayNight === 'day' ? 'Tag' : 'Nacht'}
+              </button>
+            ` : ''}
             <button onclick="toggleFullscreenHub()" aria-label="Spieltisch-Menü" class="df-fs-pill-btn text-gold-300 bg-white/[0.06]">
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M12 2L3.5 7v10L12 22l8.5-5V7L12 2z"/>
@@ -2515,6 +2617,9 @@ function renderTabletop() {
                 tabletopState.flipTop ? 'bg-gold-400/20 border-gold-400/40 text-gold-300' : 'bg-black/45 border-white/15 text-zinc-300'
               }">↻</button>
             ` : ''}
+            <button onclick="cycleTabletopDayNight()" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold active:scale-95 transition ${
+              tabletopState.dayNight ? 'bg-gold-400/18 border-gold-400/45 text-gold-200' : 'bg-black/45 border-white/15 text-zinc-400'
+            }">${tabletopState.dayNight === 'day' ? 'Tag' : tabletopState.dayNight === 'night' ? 'Nacht' : 'Tag/Nacht'}</button>
             <button onclick="resetTabletopGame()" class="px-2.5 py-1 rounded-lg bg-black/45 border border-white/15 text-[11px] font-semibold text-zinc-200 active:scale-95">Reset ${tabletopState.startingLife || 40}</button>
             <button onclick="toggleTabletopFullscreen()" class="px-2.5 py-1 rounded-lg bg-zinc-100 text-obsidian-950 text-[11px] font-bold active:scale-95">Vollbild</button>
           </div>

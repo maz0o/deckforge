@@ -1471,7 +1471,9 @@ function renderDeck() {
   const hubView = document.getElementById('deck-hub-view');
   const detailView = document.getElementById('deck-detail-view');
   const delBtn = document.getElementById('btn-delete-deck');
+  const diffBtn = document.getElementById('btn-deck-diff');
   if (delBtn) delBtn.classList.toggle('hidden', state.decks.length <= 1);
+  if (diffBtn) diffBtn.classList.toggle('hidden', state.decks.length <= 1);
 
   const mode = resolveDeckViewMode();
   if (hubView && detailView) {
@@ -1621,6 +1623,7 @@ function renderDeck() {
   }
 
   renderDeckChecklistCompact(audit);
+  renderDeckBorrowedOverview(deck);
   renderWantsList();
 
   // Gruppierte Deckliste mit ruhigen iOS-Hairline-Listen (.df-list-group / .df-list-row)
@@ -1902,20 +1905,365 @@ function copyWantsList() {
   copyTextToClipboard(text, 'Merkliste kopiert');
 }
 
+const wantsPriceCache = new Map();
+let _wantsPriceBusy = false;
+
+function getCardmarketSearchUrl(cardName) {
+  return `https://www.cardmarket.com/en/Magic/Products/Search?searchString=${encodeURIComponent(String(cardName || '').trim())}`;
+}
+
+function lookupWantPriceEur(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return null;
+  if (wantsPriceCache.has(key)) return wantsPriceCache.get(key);
+  if (typeof aiSwipeState !== 'undefined' && aiSwipeState.scryfallCache?.has(key)) {
+    const p = aiSwipeState.scryfallCache.get(key)?.price_eur;
+    if (p > 0) return p;
+  }
+  const owned = (state.collection || []).find(c => (c.name || '').toLowerCase() === key);
+  if (owned && owned.price_eur > 0) return owned.price_eur;
+  return null;
+}
+
+async function fetchWantsPricesFromScryfall() {
+  const deck = getActiveDeck();
+  const names = (deck.wants || []).map(w => String(w || '').trim()).filter(Boolean);
+  if (names.length === 0) {
+    showToast('Merkliste ist noch leer');
+    return;
+  }
+  if (_wantsPriceBusy) return;
+  _wantsPriceBusy = true;
+  const btn = document.getElementById('btn-wants-prices');
+  if (btn) btn.textContent = 'Lädt…';
+
+  try {
+    const missing = [...new Set(names)].filter(n => lookupWantPriceEur(n) === null);
+    for (let i = 0; i < missing.length; i += 70) {
+      const chunk = missing.slice(i, i + 70);
+      const resp = await fetch('https://api.scryfall.com/cards/collection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifiers: chunk.map(name => ({ name })) })
+      });
+      if (!resp.ok) continue;
+      const data = await resp.json();
+      (data.data || []).forEach(sc => {
+        const eur = parseFloat(sc.prices?.eur || sc.prices?.eur_foil || '0') || 0;
+        if (eur > 0) wantsPriceCache.set(sc.name.toLowerCase(), eur);
+      });
+    }
+    showToast('Merklisten-Preise aktualisiert');
+  } catch (e) {
+    showToast('Konnte Preise gerade nicht laden');
+  } finally {
+    _wantsPriceBusy = false;
+    if (btn) btn.textContent = 'Preise';
+    renderWantsList();
+  }
+}
+
 function renderWantsList() {
   const deck = getActiveDeck();
   const container = document.getElementById('wants-list-container');
+  const estEl = document.getElementById('wants-total-estimate');
   if (!container) return;
+
   if (!deck.wants || deck.wants.length === 0) {
+    if (estEl) estEl.textContent = 'Vorgemerkte Karten für dieses Deck';
     container.innerHTML = `<p class="text-xs text-zinc-500 py-2">Noch keine Karten für dieses Deck vorgemerkt.</p>`;
     return;
   }
-  container.innerHTML = deck.wants.map((name, idx) => `
-    <div class="df-card-inset flex items-center justify-between gap-2 px-3 py-2 rounded-xl">
-      <span class="text-xs font-medium text-zinc-200 truncate">${escapeHtml(name)}</span>
-      <button onclick="removeWantCard(${idx})" class="text-zinc-500 hover:text-red-400 text-xs font-bold px-1.5 py-0.5 active:scale-95">✕</button>
+
+  let knownSum = 0;
+  let knownCount = 0;
+  const rows = deck.wants.map((name, idx) => {
+    const eur = lookupWantPriceEur(name);
+    if (eur !== null) {
+      knownSum += eur;
+      knownCount++;
+    }
+    const cmUrl = getCardmarketSearchUrl(name);
+    return `
+      <div class="df-list-row flex items-center justify-between gap-2 px-3 py-2.5">
+        <div class="min-w-0 flex-1">
+          <p class="text-xs font-medium text-zinc-100 truncate">${escapeHtml(name)}</p>
+          ${eur !== null ? `<p class="text-[10px] text-zinc-500 tabular-nums mt-0.5">ca. ${formatEur(eur)}</p>` : ''}
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <a href="${escapeAttr(cmUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[10px] font-medium text-zinc-300 transition">
+            Cardmarket ↗
+          </a>
+          <button onclick="removeWantCard(${idx})" aria-label="Entfernen" class="w-6 h-6 rounded-md text-zinc-500 hover:text-red-400 text-xs font-bold flex items-center justify-center active:scale-95">✕</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  if (estEl) {
+    estEl.textContent = knownCount > 0
+      ? `${deck.wants.length} Karten · geschätzt ca. ${formatEur(knownSum)}${knownCount < deck.wants.length ? ` (${knownCount}/${deck.wants.length} bepreist)` : ''}`
+      : `${deck.wants.length} vorgemerkte Karten · Tippe auf „Preise“ für Wert-Schätzung`;
+  }
+
+  container.innerHTML = `<div class="df-list-group">${rows}</div>`;
+}
+
+// ==========================================
+// AUS ANDEREM DECK LEIHEN-ÜBERSICHT (NUR BEI ÜBERSCHNEIDUNG!)
+// ==========================================
+function renderDeckBorrowedOverview(deck) {
+  const wrap = document.getElementById('deck-borrowed-alert');
+  const sumEl = document.getElementById('deck-borrowed-summary');
+  const bodyEl = document.getElementById('deck-borrowed-body');
+  if (!wrap || !sumEl || !bodyEl) return;
+
+  if (!deck || state.decks.length <= 1) {
+    wrap.classList.add('hidden');
+    return;
+  }
+
+  const usageIndex = buildDeckUsageIndex(deck.id);
+  const byOtherDeck = new Map(); // deckName -> [{ card, neededQty }]
+  let totalBorrowedCards = 0;
+
+  const checkCard = (card, qtyInThisDeck) => {
+    if (!card || isBasicLand(card)) return;
+    const usage = getCardDeckUsageFromIndex(card, usageIndex);
+    if (usage.usedElsewhere <= 0) return;
+    // Nur echte physische Engpässe anzeigen (wenn Besitz < Summe aus diesem Deck + anderen Decks)
+    const owned = Math.max(1, card.quantity || 1);
+    const shortage = (qtyInThisDeck + usage.usedElsewhere) - owned;
+    if (shortage <= 0) return;
+    totalBorrowedCards++;
+    const sourceName = usage.otherDeckNames[0] || 'Anderes Deck';
+    if (!byOtherDeck.has(sourceName)) byOtherDeck.set(sourceName, []);
+    byOtherDeck.get(sourceName).push({ card, qty: Math.min(qtyInThisDeck, shortage), allSources: usage.otherDeckNames });
+  };
+
+  if (deck.commanderId) checkCard(getCardById(deck.commanderId), 1);
+  (deck.cards || []).forEach(e => checkCard(getCardById(e.id), e.qty || 1));
+
+  if (totalBorrowedCards === 0) {
+    wrap.classList.add('hidden');
+    return;
+  }
+
+  wrap.classList.remove('hidden');
+  sumEl.textContent = `${totalBorrowedCards} Karte${totalBorrowedCards === 1 ? '' : 'n'} zum Spielen aus anderem Deck umstecken`;
+
+  const sections = [];
+  for (const [otherName, list] of byOtherDeck.entries()) {
+    list.sort((a, b) => a.card.name.localeCompare(b.card.name));
+    sections.push(`
+      <div class="space-y-1">
+        <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Aus „${escapeHtml(otherName)}“ leihen (${list.length})</p>
+        <div class="df-list-group">
+          ${list.map(({ card, qty }) => `
+            <button onclick="openCardModal('${escapeAttr(card.id)}')" class="df-list-row w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left">
+              <span class="text-xs text-zinc-200 truncate"><span class="text-zinc-500 tabular-nums mr-1.5">${qty}×</span>${escapeHtml(card.name)}</span>
+              <span class="flex items-center gap-0.5 shrink-0 scale-90">${renderManaPips(card.mana_cost)}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `);
+  }
+  bodyEl.innerHTML = sections.join('');
+}
+
+// ==========================================
+// UMBAULISTE (V1 VS. V2 PAPIERKARTEN-DIFF ZUM ABHAKEN!)
+// ==========================================
+const deckDiffState = {
+  baseDeckId: null,
+  targetDeckId: null,
+  checkedKeys: new Set()
+};
+
+function guessComparisonDeckId(activeDeck) {
+  const others = (state.decks || []).filter(d => d.id !== activeDeck.id);
+  if (others.length === 0) return null;
+  const baseStem = String(activeDeck.name || '').replace(/\s+v\d+$/i, '').trim().toLowerCase();
+  const sameStem = others.find(d => String(d.name || '').replace(/\s+v\d+$/i, '').trim().toLowerCase() === baseStem);
+  if (sameStem) return sameStem.id;
+  if (activeDeck.commanderId) {
+    const sameCmd = others.find(d => d.commanderId === activeDeck.commanderId);
+    if (sameCmd) return sameCmd.id;
+  }
+  return others[0].id;
+}
+
+function openDeckDiffModal(compareDeckId = null) {
+  const modal = document.getElementById('deck-diff-modal');
+  if (!modal) return;
+  if (state.decks.length < 2) {
+    showToast('Lege erst ein zweites Deck (z. B. v2) zum Vergleichen an');
+    return;
+  }
+  const active = getActiveDeck();
+  deckDiffState.targetDeckId = active.id;
+  deckDiffState.baseDeckId = compareDeckId || guessComparisonDeckId(active);
+  deckDiffState.checkedKeys.clear();
+  renderDeckDiffModal();
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
+function closeDeckDiffModal() {
+  const modal = document.getElementById('deck-diff-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+}
+
+function selectDeckDiffBase(deckId) {
+  deckDiffState.baseDeckId = deckId;
+  deckDiffState.checkedKeys.clear();
+  renderDeckDiffModal();
+}
+
+function swapDeckDiffDirection() {
+  const tmp = deckDiffState.baseDeckId;
+  deckDiffState.baseDeckId = deckDiffState.targetDeckId;
+  deckDiffState.targetDeckId = tmp;
+  deckDiffState.checkedKeys.clear();
+  renderDeckDiffModal();
+}
+
+function toggleDeckDiffCheck(key) {
+  if (deckDiffState.checkedKeys.has(key)) deckDiffState.checkedKeys.delete(key);
+  else deckDiffState.checkedKeys.add(key);
+  renderDeckDiffModal();
+}
+
+function resetDeckDiffChecks() {
+  deckDiffState.checkedKeys.clear();
+  renderDeckDiffModal();
+}
+
+function computeDeckDiff(baseDeck, targetDeck) {
+  const toMap = (d) => {
+    const m = new Map();
+    if (d?.commanderId) m.set(d.commanderId, (m.get(d.commanderId) || 0) + 1);
+    (d?.cards || []).forEach(e => m.set(e.id, (m.get(e.id) || 0) + (e.qty || 1)));
+    return m;
+  };
+  const baseMap = toMap(baseDeck);
+  const targetMap = toMap(targetDeck);
+  const allIds = new Set([...baseMap.keys(), ...targetMap.keys()]);
+
+  const takeOut = [];
+  const putIn = [];
+
+  allIds.forEach(id => {
+    const bQty = baseMap.get(id) || 0;
+    const tQty = targetMap.get(id) || 0;
+    if (bQty === tQty) return;
+    const card = getCardById(id);
+    if (!card) return;
+    if (bQty > tQty) takeOut.push({ card, qty: bQty - tQty, key: `out:${id}` });
+    else putIn.push({ card, qty: tQty - bQty, key: `in:${id}` });
+  });
+
+  takeOut.sort((a, b) => a.card.name.localeCompare(b.card.name));
+  putIn.sort((a, b) => a.card.name.localeCompare(b.card.name));
+  return { takeOut, putIn };
+}
+
+function renderDeckDiffModal() {
+  const body = document.getElementById('deck-diff-modal-body');
+  const sub = document.getElementById('deck-diff-subtitle');
+  if (!body) return;
+
+  const baseDeck = state.decks.find(d => d.id === deckDiffState.baseDeckId) || state.decks[0];
+  const targetDeck = state.decks.find(d => d.id === deckDiffState.targetDeckId) || getActiveDeck();
+  const { takeOut, putIn } = computeDeckDiff(baseDeck, targetDeck);
+  const totalSteps = takeOut.length + putIn.length;
+  const doneSteps = [...takeOut, ...putIn].filter(x => deckDiffState.checkedKeys.has(x.key)).length;
+  const pct = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 100;
+
+  // Andere Decks prüfen, falls eine neue Karte physisch woanders steckt
+  const otherUsageIndex = buildDeckUsageIndex(targetDeck.id);
+
+  if (sub) sub.textContent = `Umbau von „${baseDeck.name}“ → „${targetDeck.name}“`;
+
+  const otherOptions = state.decks
+    .filter(d => d.id !== targetDeck.id)
+    .map(d => `<option value="${escapeAttr(d.id)}" ${d.id === baseDeck.id ? 'selected' : ''}>${escapeHtml(d.name)} (${getDeckCount(d)})</option>`)
+    .join('');
+
+  const renderRows = (rows, isOut) => {
+    if (rows.length === 0) return `<p class="text-[11px] text-zinc-500 px-1">Keine Karten in dieser Liste.</p>`;
+    return `
+      <div class="df-list-group">
+        ${rows.map(({ card, qty, key }) => {
+          const checked = deckDiffState.checkedKeys.has(key);
+          const usage = !isOut && !isBasicLand(card) ? getCardDeckUsageFromIndex(card, otherUsageIndex) : null;
+          const otherDecksWithoutBase = usage ? usage.otherDeckNames.filter(n => n !== baseDeck.name) : [];
+          return `
+            <button onclick="toggleDeckDiffCheck('${escapeAttr(key)}')" class="df-list-row w-full px-3 py-2.5 flex items-center justify-between gap-2.5 text-left transition ${checked ? 'opacity-45' : ''}">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-5 h-5 rounded-md border flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                  checked
+                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                    : isOut ? 'border-red-500/35 text-transparent' : 'border-emerald-500/35 text-transparent'
+                }">✓</span>
+                <div class="min-w-0">
+                  <p class="text-xs font-medium text-zinc-100 truncate ${checked ? 'line-through' : ''}">
+                    <span class="tabular-nums text-zinc-400 mr-1">${qty}×</span>${escapeHtml(card.name)}
+                  </p>
+                  ${otherDecksWithoutBase.length > 0 ? `<p class="text-[10px] text-gold-300/85 truncate">Steckt aktuell in „${escapeHtml(otherDecksWithoutBase[0])}“</p>` : ''}
+                </div>
+              </div>
+              <span class="flex items-center gap-0.5 shrink-0 scale-90">${renderManaPips(card.mana_cost)}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+  };
+
+  body.innerHTML = `
+    <div class="df-card-inset rounded-xl p-3 space-y-2">
+      <div class="flex items-center gap-2">
+        <div class="flex-1 min-w-0">
+          <p class="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">Ausgangsdeck (bisher in Hüllen)</p>
+          <select onchange="selectDeckDiffBase(this.value)" class="w-full px-2.5 py-1.5 rounded-lg bg-obsidian-950 border border-white/10 text-xs text-zinc-100 focus:outline-none">
+            ${otherOptions}
+          </select>
+        </div>
+        <button onclick="swapDeckDiffDirection()" title="Richtung tauschen" class="mt-4 w-8 h-8 rounded-lg bg-obsidian-850 border border-white/10 text-zinc-300 text-xs font-bold shrink-0 active:scale-95">⇄</button>
+      </div>
+      <p class="text-[11px] text-zinc-400">Zieldeck: <strong class="text-zinc-100">${escapeHtml(targetDeck.name)}</strong></p>
     </div>
-  `).join('');
+
+    ${totalSteps === 0 ? `
+      <div class="df-card-inset rounded-xl p-5 text-center text-xs text-zinc-400">
+        Beide Decks enthalten exakt dieselben Karten – kein Umbau nötig.
+      </div>
+    ` : `
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="text-zinc-300 font-semibold tabular-nums">${doneSteps} / ${totalSteps} erledigt</span>
+          ${doneSteps > 0 ? `<button onclick="resetDeckDiffChecks()" class="text-zinc-400 hover:text-zinc-200 underline underline-offset-2">Zurücksetzen</button>` : ''}
+        </div>
+        <div class="w-full h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
+          <div class="h-full ${doneSteps === totalSteps ? 'bg-emerald-400' : 'bg-gold-400'} transition-all duration-300" style="width:${pct}%"></div>
+        </div>
+      </div>
+
+      <div class="space-y-1.5">
+        <h4 class="text-[11px] font-semibold uppercase tracking-wider text-red-300/90 px-0.5">Aus den Hüllen nehmen (${takeOut.reduce((s, r) => s + r.qty, 0)})</h4>
+        ${renderRows(takeOut, true)}
+      </div>
+
+      <div class="space-y-1.5">
+        <h4 class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300/90 px-0.5">Aus dem Ordner holen (${putIn.reduce((s, r) => s + r.qty, 0)})</h4>
+        ${renderRows(putIn, false)}
+      </div>
+    `}
+  `;
 }
 
 function toggleMatchupPanel() {

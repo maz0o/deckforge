@@ -197,9 +197,11 @@ function startTrackedMatch(enterFullscreen = false) {
     tp.colors = Array.isArray(src.colors) ? [...src.colors] : [];
     tp.life = matchDraft.startingLife;
     tp.cmdDmg = 0;
+    tp.cmdFrom = [0, 0, 0, 0];
     tp.poison = 0;
     tp.tax = 0;
     tp.delta = 0;
+    tp.lifeHistory = [];
     if (typeof canvasWorlds !== 'undefined') canvasWorlds.delete(`player-${i}`);
   }
 

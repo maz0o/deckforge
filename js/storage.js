@@ -3,6 +3,7 @@
 // ==========================================
 const STORAGE_KEY = 'deckforge_state_v1';
 const DATA_JSON_URL = './data.json';
+const GH_SYNC_KEY = 'deckforge_gh_sync_v1'; // NUR lokal pro Gerät – wird NIE in data.json exportiert!
 const DATA_SCHEMA_VERSION = 2;
 const AVAILABLE_TAGS = ['Removal', 'Ramp', 'Card Draw', 'Finisher', 'Protection'];
 
@@ -982,5 +983,167 @@ function renderSyncStatus() {
     jsonReplaceBtn.className = `flex-1 py-2 px-2.5 rounded-lg text-[11px] font-semibold border transition ${
       !isMerge ? 'bg-amber-500/20 border-amber-400/40 text-amber-200' : 'bg-obsidian-950 border-white/10 text-zinc-400'
     }`;
+  }
+
+  renderGitHubSyncControls();
+}
+
+// ==========================================
+// 1-KLICK GITHUB CLOUD-SYNC (DIREKT VOM IPHONE IN DATA.JSON!)
+// ==========================================
+function loadGitHubSyncConfig() {
+  try {
+    const raw = localStorage.getItem(GH_SYNC_KEY);
+    if (!raw) return { repo: 'maz0o/deckforge', branch: 'main', path: 'data.json', token: '' };
+    const p = JSON.parse(raw);
+    return {
+      repo: String(p.repo || 'maz0o/deckforge').trim(),
+      branch: String(p.branch || 'main').trim(),
+      path: String(p.path || 'data.json').trim().replace(/^\/+/, ''),
+      token: String(p.token || '').trim()
+    };
+  } catch (e) {
+    return { repo: 'maz0o/deckforge', branch: 'main', path: 'data.json', token: '' };
+  }
+}
+
+function saveGitHubSyncConfig() {
+  const repo = (document.getElementById('gh-sync-repo')?.value || 'maz0o/deckforge').trim();
+  const branch = (document.getElementById('gh-sync-branch')?.value || 'main').trim();
+  const token = (document.getElementById('gh-sync-token')?.value || '').trim();
+
+  if (!/^[^/\s]+\/[^/\s]+$/.test(repo)) {
+    showToast('Bitte Repo im Format „benutzer/repo“ eingeben');
+    return;
+  }
+  const cfg = { repo, branch: branch || 'main', path: 'data.json', token };
+  localStorage.setItem(GH_SYNC_KEY, JSON.stringify(cfg));
+  renderGitHubSyncControls();
+  showToast(token ? 'GitHub 1-Klick-Sync gespeichert (nur lokal auf diesem Gerät)' : 'GitHub-Token entfernt');
+}
+
+function clearGitHubSyncToken() {
+  const cfg = loadGitHubSyncConfig();
+  cfg.token = '';
+  localStorage.setItem(GH_SYNC_KEY, JSON.stringify(cfg));
+  const input = document.getElementById('gh-sync-token');
+  if (input) input.value = '';
+  renderGitHubSyncControls();
+  showToast('GitHub-Token gelöscht');
+}
+
+function utf8ToBase64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+let _ghPushBusy = false;
+
+function renderGitHubSyncControls() {
+  const cfg = loadGitHubSyncConfig();
+  const hasToken = Boolean(cfg.token);
+  const pushBtn = document.getElementById('gh-push-btn');
+  const statusEl = document.getElementById('gh-sync-status-pill');
+  const repoEl = document.getElementById('gh-sync-repo');
+  const branchEl = document.getElementById('gh-sync-branch');
+  const tokenEl = document.getElementById('gh-sync-token');
+
+  if (repoEl && !repoEl.value) repoEl.value = cfg.repo;
+  if (branchEl && !branchEl.value) branchEl.value = cfg.branch;
+  if (tokenEl && document.activeElement !== tokenEl) tokenEl.value = cfg.token;
+
+  if (pushBtn) {
+    pushBtn.classList.toggle('hidden', !hasToken);
+    pushBtn.disabled = _ghPushBusy;
+    pushBtn.textContent = _ghPushBusy
+      ? 'Speichere auf GitHub…'
+      : `Auf GitHub speichern (${cfg.repo})`;
+  }
+  if (statusEl) {
+    statusEl.textContent = hasToken ? 'Verbunden' : 'Nicht eingerichtet';
+    statusEl.className = hasToken
+      ? 'text-[10px] font-semibold text-emerald-400'
+      : 'text-[10px] text-zinc-500';
+  }
+}
+
+async function pushDataJsonToGitHub() {
+  if (_ghPushBusy) return;
+  const cfg = loadGitHubSyncConfig();
+  if (!cfg.token) {
+    showToast('Bitte zuerst deinen GitHub-Token unter „GitHub 1-Klick-Sync“ eintragen');
+    return;
+  }
+
+  _ghPushBusy = true;
+  renderGitHubSyncControls();
+
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${cfg.token}`,
+    'X-GitHub-Api-Version': '2022-11-28'
+  };
+  const apiUrl = `https://api.github.com/repos/${cfg.repo}/contents/${cfg.path}`;
+
+  try {
+    // 1) Aktuelle Datei-SHA abrufen (falls data.json bereits existiert)
+    let currentSha = null;
+    const getResp = await fetch(`${apiUrl}?ref=${encodeURIComponent(cfg.branch)}`, { headers, cache: 'no-store' });
+    if (getResp.ok) {
+      const meta = await getResp.json();
+      currentSha = meta.sha || null;
+    } else if (getResp.status !== 404) {
+      const errJson = await getResp.json().catch(() => ({}));
+      throw new Error(errJson.message || `HTTP ${getResp.status}`);
+    }
+
+    // 2) Sauberes data.json-Payload bauen (enthält KEIN Token!)
+    const nowIso = new Date().toISOString();
+    state.meta.updatedAt = nowIso;
+    const payload = buildExportPayload();
+    const jsonString = JSON.stringify(payload, null, 2) + '\n';
+    const contentB64 = utf8ToBase64(jsonString);
+    const totalCopies = getCollectionTotalCopies(state.collection);
+
+    const putBody = {
+      message: `Sync DeckForge data.json (${totalCopies} Karten, ${state.decks.length} Decks)`,
+      content: contentB64,
+      branch: cfg.branch
+    };
+    if (currentSha) putBody.sha = currentSha;
+
+    const putResp = await fetch(apiUrl, {
+      method: 'PUT',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(putBody)
+    });
+
+    if (!putResp.ok) {
+      const errJson = await putResp.json().catch(() => ({}));
+      throw new Error(errJson.message || `HTTP ${putResp.status}`);
+    }
+
+    state.meta.dirty = false;
+    state.meta.lastSyncedAt = nowIso;
+    remoteSyncInfo = {
+      status: 'available',
+      updatedAt: nowIso,
+      count: totalCopies,
+      uniqueCount: state.collection.length,
+      deckCount: state.decks.length,
+      payload
+    };
+    saveState({ touchData: false });
+    showToast('data.json direkt auf GitHub gespeichert! (Netlify aktualisiert gleich)');
+  } catch (err) {
+    showToast(`GitHub-Sync fehlgeschlagen: ${err.message || 'Token/Rechte prüfen'}`);
+  } finally {
+    _ghPushBusy = false;
+    renderSyncStatus();
   }
 }
