@@ -540,15 +540,21 @@ function renderStatsModal() {
 // 2) QUICK-DUELL BUILDER (SCHNELLER 60er BLITZ-DUELL ODER 100er QUICK-COMMANDER)
 // ==========================================
 const quickDuelState = {
+  sourceId: 'own', // 'own' | <friend.id>
   format: 'duel60', // 'duel60' | 'cmd100'
   colors: ['B', 'R'],
   style: 'balanced', // 'aggro' | 'balanced' | 'control'
-  avoidUsed: true
+  avoidUsed: true,
+  friendResult: null // Temporäre Vorschau für Kumpel-Quick-Decks (NIEMALS in state.decks!)
 };
 
 function openQuickDuelModal() {
   const modal = document.getElementById('quick-duel-modal');
   if (!modal) return;
+  if (quickDuelState.sourceId !== 'own' && !(friendBindersState.friends || []).some(f => f.id === quickDuelState.sourceId)) {
+    quickDuelState.sourceId = 'own';
+  }
+  quickDuelState.friendResult = null;
   renderQuickDuelModal();
   modal.classList.remove('hidden');
   modal.classList.add('flex');
@@ -561,8 +567,15 @@ function closeQuickDuelModal() {
   modal.classList.remove('flex');
 }
 
+function setQuickDuelSource(sourceId) {
+  quickDuelState.sourceId = sourceId || 'own';
+  quickDuelState.friendResult = null;
+  renderQuickDuelModal();
+}
+
 function setQuickDuelFormat(fmt) {
   quickDuelState.format = fmt === 'cmd100' ? 'cmd100' : 'duel60';
+  quickDuelState.friendResult = null;
   renderQuickDuelModal();
 }
 
@@ -599,25 +612,157 @@ function randomizeQuickDuelColors() {
   renderQuickDuelModal();
 }
 
+function getQuickDuelSourceInfo() {
+  if (quickDuelState.sourceId !== 'own') {
+    const friend = (friendBindersState.friends || []).find(f => f.id === quickDuelState.sourceId);
+    if (friend) {
+      return { isFriend: true, friend, label: friend.ownerName, rawCards: friend.cards || [] };
+    }
+  }
+  return { isFriend: false, friend: null, label: 'Meine Sammlung', rawCards: state.collection || [] };
+}
+
+function getQuickDuelFilteredPool(sourceInfo, colors) {
+  const usageIndex = !sourceInfo.isFriend && typeof buildDeckUsageIndex === 'function'
+    ? buildDeckUsageIndex('__none__')
+    : new Map();
+
+  return sourceInfo.rawCards.filter(c => {
+    if (!c || c.is_virtual_basic) return false;
+    if (!isColorSubset(c.color_identity, colors)) return false;
+    if (quickDuelState.avoidUsed) {
+      if (sourceInfo.isFriend) {
+        if ((c.freeQty ?? c.quantity ?? 1) <= 0) return false;
+      } else if (typeof getCardDeckUsageFromIndex === 'function') {
+        if (getCardDeckUsageFromIndex(c, usageIndex).allUsedElsewhere) return false;
+      }
+    }
+    return true;
+  });
+}
+
+function copyFriendQuickDeckList() {
+  const res = quickDuelState.friendResult;
+  if (!res) return;
+  const lines = [
+    `// ${res.deckName} (${res.ownerName})`,
+    ...(res.commander ? [`// COMMANDER`, `1 ${res.commander.name}`, ''] : []),
+    ...res.cards.map(c => `${c.qty} ${c.name}`)
+  ];
+  copyTextToClipboard(lines.join('\n'), `Deckliste für ${res.ownerName} kopiert!`);
+}
+
+function launchFriendQuickDeckInMatch() {
+  const res = quickDuelState.friendResult;
+  if (!res) return;
+  if (typeof tabletopState !== 'undefined') {
+    tabletopState.startingLife = res.format === 'duel60' ? 20 : 40;
+    tabletopState.playerCount = Math.max(2, tabletopState.playerCount || 2);
+    const p2 = tabletopState.players[1];
+    p2.name = res.ownerName;
+    p2.deckName = res.deckName;
+    p2.colors = [...res.colors];
+    if (res.commander) {
+      p2.commanderId = res.commander.id || null;
+      p2.commanderName = res.commander.name;
+      p2.commanderImage = typeof toScryfallArtCrop === 'function' ? toScryfallArtCrop(res.commander.image || '') : (res.commander.image || '');
+    }
+    tabletopState.players.forEach(p => { p.life = tabletopState.startingLife; });
+  }
+  closeQuickDuelModal();
+  openStartMatchModal();
+}
+
+function clearFriendQuickDeckResult() {
+  quickDuelState.friendResult = null;
+  renderQuickDuelModal();
+}
+
 function renderQuickDuelModal() {
   const body = document.getElementById('quick-duel-body');
   if (!body) return;
 
-  const usageIndex = typeof buildDeckUsageIndex === 'function' ? buildDeckUsageIndex('__none__') : new Map();
-  const matchingPool = (state.collection || []).filter(c => {
-    if (c.is_virtual_basic) return false;
-    if (!isColorSubset(c.color_identity, quickDuelState.colors)) return false;
-    if (quickDuelState.avoidUsed && typeof getCardDeckUsageFromIndex === 'function') {
-      const u = getCardDeckUsageFromIndex(c, usageIndex);
-      if (u.allUsedElsewhere) return false;
-    }
-    return true;
-  });
+  // Falls gerade ein Kumpel-Quick-Deck gebaut wurde -> saubere isolierte Deck-Vorschau anzeigen!
+  if (quickDuelState.friendResult) {
+    const res = quickDuelState.friendResult;
+    const lands = res.cards.filter(c => c.isLand);
+    const spells = res.cards.filter(c => !c.isLand);
+    const landTotal = lands.reduce((a, c) => a + c.qty, 0);
+    const spellTotal = spells.reduce((a, c) => a + c.qty, 0);
 
+    body.innerHTML = `
+      <div class="df-card-inset rounded-xl p-3 space-y-2 border border-gold-400/30">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px] font-bold uppercase tracking-wider">Getrennte Kumpel-Vorschau</span>
+            <h4 class="text-sm font-bold text-white truncate mt-1">${escapeHtml(res.deckName)}</h4>
+            <p class="text-[11px] text-zinc-400">Aus ${escapeHtml(res.ownerName)}s Binder · ${res.totalCards} Karten (${spellTotal} Spells · ${landTotal} Länder)</p>
+          </div>
+          <div class="flex items-center gap-0.5 shrink-0">${renderIdentityPips(res.colors)}</div>
+        </div>
+        ${res.commander ? `
+          <div class="flex items-center gap-2 pt-1.5 border-t border-white/[0.08]">
+            <img src="${escapeAttr(res.commander.image || '')}" alt="" onerror="this.style.display='none'" class="w-8 h-11 rounded object-cover bg-obsidian-950 shrink-0" />
+            <div class="min-w-0">
+              <p class="text-[10px] font-semibold uppercase tracking-wider text-gold-300">Commander</p>
+              <p class="text-xs font-bold text-zinc-100 truncate">${escapeHtml(res.commander.name)}</p>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="space-y-1 max-h-60 overflow-y-auto pr-0.5">
+        ${res.cards.map(c => `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-obsidian-950 border border-white/[0.06] text-xs">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-gold-300 font-bold tabular-nums w-6 shrink-0">${c.qty}×</span>
+              <span class="text-zinc-200 truncate">${escapeHtml(c.name)}</span>
+            </div>
+            <div class="flex items-center gap-0.5 shrink-0">${renderManaPips(c.mana_cost)}</div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="copyFriendQuickDeckList()" class="py-2.5 rounded-xl bg-obsidian-850 border border-white/12 text-xs font-semibold text-zinc-100 active:scale-95">
+          Liste kopieren
+        </button>
+        <button onclick="launchFriendQuickDeckInMatch()" class="py-2.5 rounded-xl bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-95">
+          Als Spieler 2 starten →
+        </button>
+      </div>
+      <button onclick="clearFriendQuickDeckResult()" class="w-full py-2 rounded-xl bg-obsidian-950 border border-white/10 text-[11px] font-semibold text-zinc-400 hover:text-zinc-200">
+        ← Zurück / anderes Quick-Deck bauen
+      </button>
+    `;
+    return;
+  }
+
+  const friends = friendBindersState.friends || [];
+  const sourceInfo = getQuickDuelSourceInfo();
+  const matchingPool = getQuickDuelFilteredPool(sourceInfo, quickDuelState.colors);
   const matchingCmds = matchingPool.filter(c => isLegalCommander(c));
   const comboLabel = typeof getColorComboLabel === 'function' ? getColorComboLabel(quickDuelState.colors) : quickDuelState.colors.join('/');
 
   body.innerHTML = `
+    <div class="space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Karten-Datenbank</span>
+        ${friends.length === 0 ? `<button onclick="closeQuickDuelModal(); openTradeModal();" class="text-[10px] font-semibold text-gold-300 hover:text-gold-200">+ Kumpel laden</button>` : ''}
+      </div>
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+        <button onclick="setQuickDuelSource('own')" class="shrink-0 px-3 py-1.5 rounded-lg border text-[11px] font-semibold active:scale-95 transition ${
+          quickDuelState.sourceId === 'own' ? 'bg-zinc-100 border-zinc-100 text-obsidian-950' : 'bg-obsidian-950 border-white/10 text-zinc-300'
+        }">Meine Sammlung (${(state.collection || []).filter(c => !c.is_virtual_basic).length})</button>
+        ${friends.map(f => `
+          <button onclick="setQuickDuelSource('${escapeAttr(f.id)}')" class="shrink-0 px-3 py-1.5 rounded-lg border text-[11px] font-semibold active:scale-95 transition ${
+            quickDuelState.sourceId === f.id ? 'bg-gold-400/25 border-gold-400/60 text-gold-200' : 'bg-obsidian-950 border-white/10 text-zinc-300'
+          }">Kumpel: ${escapeHtml(f.ownerName)} (${(f.cards || []).length})</button>
+        `).join('')}
+      </div>
+      ${sourceInfo.isFriend ? `<p class="text-[10px] text-emerald-300/90">Streng getrennt: Das Deck für ${escapeHtml(sourceInfo.label)} wird nur als Vorschau gebaut und nie in deine eigene Sammlung gemischt.</p>` : ''}
+    </div>
+
     <div class="space-y-2">
       <label class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Duell-Format</label>
       <div class="df-segmented grid-cols-2">
@@ -656,96 +801,109 @@ function renderQuickDuelModal() {
     </div>
 
     <button onclick="toggleQuickDuelAvoidUsed()" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-obsidian-950 border border-white/10 text-xs text-zinc-200 active:scale-[0.99]">
-      <span>Bereits in anderen Decks belegte Karten meiden</span>
+      <span>${sourceInfo.isFriend ? `Nur freie (unverbaute) Karten von ${escapeHtml(sourceInfo.label)}` : 'Bereits in anderen Decks belegte Karten meiden'}</span>
       <span class="px-2 py-0.5 rounded-md text-[10px] font-bold ${quickDuelState.avoidUsed ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-zinc-400'}">
         ${quickDuelState.avoidUsed ? 'An' : 'Aus'}
       </span>
     </button>
 
     <div class="df-card-inset rounded-xl p-3 flex items-center justify-between text-[11px]">
-      <span class="text-zinc-400">Verfügbarer Kartenpool in diesen Farben</span>
+      <span class="text-zinc-400">Kartenpool (${escapeHtml(sourceInfo.label)})</span>
       <span class="font-bold text-zinc-100 tabular-nums">${matchingPool.length} Karten${quickDuelState.format === 'cmd100' ? ` · ${matchingCmds.length} CMD` : ''}</span>
     </div>
 
-    <div class="flex gap-2 pt-1">
-      <button onclick="buildQuickDuelDeck(false)" class="flex-1 py-2.5 rounded-xl bg-obsidian-850 border border-white/12 text-xs font-semibold text-zinc-100 active:scale-95">
-        Quick-Deck erstellen
+    ${sourceInfo.isFriend ? `
+      <button onclick="buildQuickDuelDeck(false)" class="w-full py-2.5 rounded-xl bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-95">
+        Quick-Deck für ${escapeHtml(sourceInfo.label)} generieren →
       </button>
-      <button onclick="buildQuickDuelDeck(true)" class="flex-1 py-2.5 rounded-xl bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-95">
-        Erstellen & Spielen →
-      </button>
-    </div>
+    ` : `
+      <div class="flex gap-2 pt-1">
+        <button onclick="buildQuickDuelDeck(false)" class="flex-1 py-2.5 rounded-xl bg-obsidian-850 border border-white/12 text-xs font-semibold text-zinc-100 active:scale-95">
+          Quick-Deck erstellen
+        </button>
+        <button onclick="buildQuickDuelDeck(true)" class="flex-1 py-2.5 rounded-xl bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-95">
+          Erstellen & Spielen →
+        </button>
+      </div>
+    `}
   `;
 }
 
 function buildQuickDuelDeck(openTabletopAfter = false) {
   const colors = [...quickDuelState.colors];
-  const usageIndex = typeof buildDeckUsageIndex === 'function' ? buildDeckUsageIndex('__none__') : new Map();
-
-  const pool = (state.collection || []).filter(c => {
-    if (c.is_virtual_basic) return false;
-    if (!isColorSubset(c.color_identity, colors)) return false;
-    if (quickDuelState.avoidUsed && typeof getCardDeckUsageFromIndex === 'function') {
-      if (getCardDeckUsageFromIndex(c, usageIndex).allUsedElsewhere) return false;
-    }
-    return true;
-  });
+  const sourceInfo = getQuickDuelSourceInfo();
+  const usageIndex = !sourceInfo.isFriend && typeof buildDeckUsageIndex === 'function'
+    ? buildDeckUsageIndex('__none__')
+    : new Map();
+  const pool = getQuickDuelFilteredPool(sourceInfo, colors);
+  const poolById = new Map(pool.map(c => [c.id, c]));
 
   if (pool.length < 15) {
-    showToast('Zu wenige freie Karten in diesen Farben – probiere andere Farben oder deaktiviere „Belegte meiden“');
+    showToast(`Zu wenige freie Karten bei ${sourceInfo.label} in diesen Farben – probiere andere Farben oder deaktiviere den Filter`);
     return;
   }
 
   const comboLabel = typeof getColorComboLabel === 'function' ? getColorComboLabel(colors).split(' ')[0] : colors.join('');
   const styleLabel = quickDuelState.style === 'aggro' ? 'Aggro' : quickDuelState.style === 'control' ? 'Control' : 'Midrange';
 
-  let newDeck;
+  // Gemeinsame Berechnungs-Ergebnisse: commanderCard, deckName, listItems [{ id, name, qty, mana_cost, type_line, isLand, basicCol }]
+  let commanderCard = null;
+  let deckName = '';
+  const listItems = [];
+
   if (quickDuelState.format === 'cmd100') {
-    // 100-Karten Quick-Commander über bestehende Engine!
     const cmds = pool.filter(c => isLegalCommander(c));
     if (cmds.length === 0) {
-      showToast('Kein freier legaler Commander in diesen Farben – wechsle auf 60er Blitz-Duell oder wähle andere Farben');
+      showToast(`Kein freier legaler Commander bei ${sourceInfo.label} in diesen Farben – wechsle auf 60er Blitz-Duell oder wähle andere Farben`);
       return;
     }
     const ranked = cmds
       .map(c => ({ card: c, score: (typeof evaluateCommanderQuality === 'function' ? evaluateCommanderQuality(c, pool).score : 50) }))
       .sort((a, b) => b.score - a.score);
-    const chosenCmd = ranked[0].card;
-    const suggestion = buildAutoDeckForCommander(pool, chosenCmd.id, { includeBasicLands: true });
+    commanderCard = ranked[0].card;
+    const suggestion = buildAutoDeckForCommander(pool, commanderCard.id, { includeBasicLands: true });
+    deckName = sourceInfo.isFriend
+      ? `${sourceInfo.label} · Quick CMD (${commanderCard.name.split(',')[0]})`
+      : `Quick CMD · ${commanderCard.name.split(',')[0]}`;
 
-    newDeck = createEmptyDeck(`Quick CMD · ${chosenCmd.name.split(',')[0]}`);
-    newDeck.commanderId = chosenCmd.id;
-    newDeck.cards = (suggestion?.deckCards || []).map(e => ({ id: e.id, qty: e.qty, tags: e.tags || [] }));
-    // Standardländer aus dem Auto-Plan hinzufügen
-    (suggestion?.basicLandPlan?.lands || []).forEach(landDef => {
-      if (landDef.qty > 0 && typeof ensureBasicLandCardInCollection === 'function') {
-        const basic = ensureBasicLandCardInCollection(landDef, landDef.qty);
-        const existing = newDeck.cards.find(e => e.id === basic.id);
-        if (existing) existing.qty += landDef.qty;
-        else newDeck.cards.push({ id: basic.id, qty: landDef.qty, tags: [] });
-      }
+    (suggestion?.deckCards || []).forEach(e => {
+      const card = poolById.get(e.id);
+      if (!card) return;
+      listItems.push({
+        id: card.id,
+        name: card.name,
+        qty: e.qty,
+        mana_cost: card.mana_cost || '',
+        type_line: card.type_line || '',
+        isLand: getPrimaryType(card.type_line) === 'Länder',
+        tags: e.tags || []
+      });
     });
-    // Falls Sammlung im Farbpool kleiner war, auf exakt 100 auffüllen
-    const curCount = 1 + newDeck.cards.reduce((a, e) => a + e.qty, 0);
+
+    const addBasicCount = (col, add) => {
+      if (add <= 0) return;
+      const def = typeof BASIC_LAND_CATALOG !== 'undefined' ? (BASIC_LAND_CATALOG[col] || BASIC_LAND_CATALOG.C) : null;
+      if (!def) return;
+      const existing = listItems.find(x => x.basicCol === col || x.name.toLowerCase() === def.name.toLowerCase());
+      if (existing) existing.qty += add;
+      else listItems.push({ id: def.id, name: def.name, qty: add, mana_cost: '', type_line: def.type_line, isLand: true, basicCol: col, basicDef: def, tags: [] });
+    };
+
+    (suggestion?.basicLandPlan?.lands || []).forEach(landDef => addBasicCount(landDef.color || 'C', landDef.qty));
+
+    const curCount = 1 + listItems.reduce((a, e) => a + e.qty, 0);
     const needExtra = Math.max(0, 100 - curCount);
-    if (needExtra > 0 && typeof BASIC_LAND_CATALOG !== 'undefined' && typeof ensureBasicLandCardInCollection === 'function') {
-      const cmdCols = (chosenCmd.color_identity || []).length > 0 ? chosenCmd.color_identity : ['C'];
+    if (needExtra > 0) {
+      const cmdCols = (commanderCard.color_identity || []).length > 0 ? commanderCard.color_identity : ['C'];
       const perCol = Math.floor(needExtra / cmdCols.length);
       let rem = needExtra - perCol * cmdCols.length;
       cmdCols.forEach(col => {
         const add = perCol + (rem > 0 ? 1 : 0);
         if (rem > 0) rem--;
-        const def = BASIC_LAND_CATALOG[col] || BASIC_LAND_CATALOG.C;
-        if (add > 0 && def) {
-          const basic = ensureBasicLandCardInCollection(def, add);
-          const existing = newDeck.cards.find(e => e.id === basic.id);
-          if (existing) existing.qty += add;
-          else newDeck.cards.push({ id: basic.id, qty: add, tags: [] });
-        }
+        addBasicCount(col, add);
       });
     }
   } else {
-    // 60-Karten Blitz-Duell (36 Spells mit sauberer Kurve + 24 Länder!)
     const nonLands = pool.filter(c => getPrimaryType(c.type_line) !== 'Länder');
     const nonBasicLands = pool.filter(c => getPrimaryType(c.type_line) === 'Länder' && !isBasicLand(c));
 
@@ -773,31 +931,37 @@ function buildQuickDuelDeck(openTabletopAfter = false) {
     };
 
     const rankedSpells = [...nonLands].sort((a, b) => scoreCard(b) - scoreCard(a));
-    const entries = [];
     let spellTotal = 0;
     for (const c of rankedSpells) {
       if (spellTotal >= 36) break;
-      const ownedFree = quickDuelState.avoidUsed && typeof getCardDeckUsageFromIndex === 'function'
-        ? Math.max(1, getCardDeckUsageFromIndex(c, usageIndex).freeCopies)
-        : Math.max(1, c.quantity || 1);
+      const ownedFree = sourceInfo.isFriend
+        ? Math.max(1, quickDuelState.avoidUsed ? (c.freeQty ?? c.quantity ?? 1) : (c.quantity || 1))
+        : (quickDuelState.avoidUsed && typeof getCardDeckUsageFromIndex === 'function'
+            ? Math.max(1, getCardDeckUsageFromIndex(c, usageIndex).freeCopies)
+            : Math.max(1, c.quantity || 1));
       const take = Math.min(4, ownedFree, 36 - spellTotal);
-      entries.push({ id: c.id, qty: take, tags: [] });
+      listItems.push({
+        id: c.id,
+        name: c.name,
+        qty: take,
+        mana_cost: c.mana_cost || '',
+        type_line: c.type_line || '',
+        isLand: false,
+        tags: []
+      });
       spellTotal += take;
     }
 
-    // Bis zu 8 vorhandene Dual-/Utility-Länder + Rest Standardländer auf 24 Länder!
     let landTotal = 0;
     for (const l of nonBasicLands.slice(0, 8)) {
       if (landTotal >= 8) break;
-      entries.push({ id: l.id, qty: 1, tags: [] });
+      listItems.push({ id: l.id, name: l.name, qty: 1, mana_cost: '', type_line: l.type_line || 'Land', isLand: true, tags: [] });
       landTotal += 1;
     }
 
-    // Standardländer proportional nach Manapips verteilen
     const pipCounts = { W: 0, U: 0, B: 0, R: 0, G: 0 };
-    entries.forEach(e => {
-      const card = getCardById(e.id);
-      const cost = String(card?.mana_cost || '');
+    listItems.forEach(e => {
+      const cost = String(e.mana_cost || '');
       colors.forEach(col => {
         const m = cost.match(new RegExp(`\\{${col}\\}`, 'g'));
         if (m) pipCounts[col] += m.length * e.qty;
@@ -812,19 +976,50 @@ function buildQuickDuelDeck(openTabletopAfter = false) {
         : Math.max(1, Math.round((totalPips > 0 ? pipCounts[col] / totalPips : 1 / colors.length) * basicsNeeded));
       const add = Math.max(0, Math.min(basicsNeeded - allocated, share));
       allocated += add;
-      const landDef = typeof BASIC_LAND_CATALOG !== 'undefined' ? BASIC_LAND_CATALOG[col] : null;
-      if (add > 0 && landDef && typeof ensureBasicLandCardInCollection === 'function') {
-        const basic = ensureBasicLandCardInCollection(landDef, add);
-        const existing = entries.find(e => e.id === basic.id);
+      const def = typeof BASIC_LAND_CATALOG !== 'undefined' ? BASIC_LAND_CATALOG[col] : null;
+      if (add > 0 && def) {
+        const existing = listItems.find(x => x.basicCol === col || x.name.toLowerCase() === def.name.toLowerCase());
         if (existing) existing.qty += add;
-        else entries.push({ id: basic.id, qty: add, tags: [] });
+        else listItems.push({ id: def.id, name: def.name, qty: add, mana_cost: '', type_line: def.type_line, isLand: true, basicCol: col, basicDef: def, tags: [] });
       }
     });
 
-    newDeck = createEmptyDeck(`Quick 60 · ${comboLabel} ${styleLabel}`);
-    newDeck.commanderId = null;
-    newDeck.cards = entries;
+    deckName = sourceInfo.isFriend
+      ? `${sourceInfo.label} · Quick 60 (${comboLabel} ${styleLabel})`
+      : `Quick 60 · ${comboLabel} ${styleLabel}`;
   }
+
+  // FALL A: KUMPEL-DATENBANK -> STRENG GETRENNT! Nur als Vorschau anzeigen, NIE in state.collection/state.decks schreiben!
+  if (sourceInfo.isFriend) {
+    const totalCards = (commanderCard ? 1 : 0) + listItems.reduce((a, x) => a + x.qty, 0);
+    quickDuelState.friendResult = {
+      ownerName: sourceInfo.label,
+      deckName,
+      format: quickDuelState.format,
+      colors: commanderCard && (commanderCard.color_identity || []).length > 0 ? [...commanderCard.color_identity] : colors,
+      commander: commanderCard,
+      cards: listItems,
+      totalCards
+    };
+    renderQuickDuelModal();
+    showToast(`Quick-Deck für ${sourceInfo.label} generiert (${totalCards} Karten – streng getrennt!)`);
+    return;
+  }
+
+  // FALL B: EIGENE SAMMLUNG -> als neues Deck in state.decks speichern
+  const newDeck = createEmptyDeck(deckName);
+  newDeck.commanderId = commanderCard ? commanderCard.id : null;
+  newDeck.cards = [];
+  listItems.forEach(item => {
+    let cardId = item.id;
+    if (item.basicDef && typeof ensureBasicLandCardInCollection === 'function') {
+      const basic = ensureBasicLandCardInCollection(item.basicDef, item.qty);
+      cardId = basic.id;
+    }
+    const existing = newDeck.cards.find(e => e.id === cardId);
+    if (existing) existing.qty += item.qty;
+    else newDeck.cards.push({ id: cardId, qty: item.qty, tags: item.tags || [] });
+  });
 
   state.decks.push(newDeck);
   state.activeDeckId = newDeck.id;
