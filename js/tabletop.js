@@ -1571,6 +1571,35 @@ function toggleTabletopFullscreen() {
   renderTabletop();
 }
 
+function exitTabletopFullscreen() {
+  tabletopState.fullscreen = false;
+  tabletopState.fullscreenMenuOpen = false;
+  try {
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  } catch (_) {}
+  renderTabletop();
+}
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && tabletopState.fullscreen && tabletopState.open) {
+      tabletopState.fullscreen = false;
+      tabletopState.fullscreenMenuOpen = false;
+      renderTabletop();
+    }
+  });
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && tabletopState.open && tabletopState.fullscreen) {
+      exitTabletopFullscreen();
+    }
+  });
+}
+
 function toggleFullscreenHub() {
   tabletopState.fullscreenMenuOpen = !tabletopState.fullscreenMenuOpen;
   renderTabletop();
@@ -2389,14 +2418,16 @@ function renderTabletop() {
     }).join('');
 
     if (isFs) {
-      // Edge-to-Edge Vollbild mit zentralem schwebenden DeckForge Hub-Orb
-      const hubPos = count === 1 ? 'bottom-6 left-1/2 -translate-x-1/2' : 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2';
+      // Edge-to-Edge Vollbild mit zuverlässiger schwebender Steuer-Pill (1-Tap Menü + 1-Tap Beenden!)
+      const hubPos = count === 1
+        ? 'bottom-5 left-1/2 -translate-x-1/2'
+        : 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2';
       const hubMenuHtml = tabletopState.fullscreenMenuOpen ? `
-        <div class="fixed inset-0 z-30 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4" onclick="if(event.target===this) toggleFullscreenHub()">
+        <div class="fixed inset-0 z-[62] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" onclick="if(event.target===this) toggleFullscreenHub()">
           <div class="w-full max-w-xs rounded-2xl bg-obsidian-900/95 border border-gold-400/35 p-4 space-y-3 shadow-2xl">
             <div class="flex items-center justify-between">
               <p class="text-xs font-bold text-gold-300 uppercase tracking-wider">Spieltisch-Menü</p>
-              <button onclick="toggleFullscreenHub()" class="w-7 h-7 rounded-lg bg-white/10 text-zinc-200 text-xs">✕</button>
+              <button onclick="toggleFullscreenHub()" class="w-8 h-8 rounded-lg bg-white/10 text-zinc-200 text-xs">✕</button>
             </div>
             <div class="grid grid-cols-3 gap-1.5">
               ${[1, 2, 4].map(n => `
@@ -2416,9 +2447,14 @@ function renderTabletop() {
               <button onclick="toggleTabletopFx()" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-200 active:scale-95">FX: ${tabletopState.fxEnabled ? 'An' : 'Aus'}</button>
               <button onclick="toggleTabletopSound()" class="py-2 rounded-xl bg-black/50 border border-white/12 text-xs font-semibold text-zinc-200 active:scale-95">Ton: ${tabletopState.soundEnabled ? 'An' : 'Aus'}</button>
             </div>
-            <button onclick="toggleTabletopFullscreen()" class="w-full py-2.5 rounded-xl bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-[0.99]">
-              Vollbild beenden
-            </button>
+            <div class="grid grid-cols-2 gap-1.5 pt-1">
+              <button onclick="exitTabletopFullscreen()" class="py-2.5 rounded-xl bg-zinc-100 text-obsidian-950 text-xs font-bold active:scale-[0.99]">
+                Vollbild aus
+              </button>
+              <button onclick="closeTabletop()" class="py-2.5 rounded-xl bg-red-500/15 border border-red-500/35 text-red-200 text-xs font-bold active:scale-[0.99]">
+                Spieltisch zu
+              </button>
+            </div>
           </div>
         </div>
       ` : '';
@@ -2427,12 +2463,20 @@ function renderTabletop() {
         <div class="grid ${gridClass} gap-[2px] bg-black/90 flex-1 h-full w-full">
           ${playersHtml}
         </div>
-        <button onclick="toggleFullscreenHub()" aria-label="Spieltisch-Menü" class="df-fs-orb absolute ${hubPos} z-20">
-          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12 2L3.5 7v10L12 22l8.5-5V7L12 2z"/>
-            <circle cx="12" cy="12" r="2.6" fill="currentColor"/>
-          </svg>
-        </button>
+        <div class="fixed ${hubPos} z-[60]">
+          <div class="df-fs-pill">
+            <button onclick="toggleFullscreenHub()" aria-label="Spieltisch-Menü" class="df-fs-pill-btn text-gold-300 bg-white/[0.06]">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 2L3.5 7v10L12 22l8.5-5V7L12 2z"/>
+                <circle cx="12" cy="12" r="2.6" fill="currentColor"/>
+              </svg>
+              <span>Menü</span>
+            </button>
+            <button onclick="exitTabletopFullscreen()" aria-label="Vollbild beenden" class="df-fs-pill-btn text-zinc-100 bg-white/[0.12] px-3">
+              ✕
+            </button>
+          </div>
+        </div>
         ${hubMenuHtml}
       `;
     } else {
