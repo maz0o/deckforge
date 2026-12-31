@@ -460,32 +460,19 @@ function createManaWorld(colors, w, h) {
     }
   };
 
-  // --- SCHWARZ (SUMPF): Dichter wabernder Sumpfnebel, große blubbernde Gasblasen & Irrlichter ---
+  // --- SCHWARZ (SUMPF): Schwerer, langsamer Schatten-Nebel & geisterhafte Seelen-Irrlichter (keine Cartoon-Blasen!) ---
   if (has('B')) {
-    addSmoke('swampDark', Math.max(5, Math.round(7 * densityScale)), 0.9, false, 0.42, 1.15);
-    addSmoke('swampPurple', Math.max(6, Math.round(10 * densityScale)), 1.0, true, 0.35, 1.05);
-    addSmoke('swampTeal', Math.max(4, Math.round(6 * densityScale)), 1.1, true, 0.55, 0.85);
+    addSmoke('swampDark', Math.max(5, Math.round(7 * densityScale)), 0.45, false, 0.42, 1.15);
+    addSmoke('swampPurple', Math.max(6, Math.round(10 * densityScale)), 0.50, true, 0.35, 1.05);
+    addSmoke('swampTeal', Math.max(4, Math.round(6 * densityScale)), 0.52, true, 0.55, 0.85);
 
-    const bubN = Math.max(12, Math.round(22 * densityScale));
-    for (let i = 0; i < bubN; i++) {
-      world.bubbles.push({
-        x: Math.random() * w,
-        y: h * 0.30 + Math.random() * h * 0.82,
-        r: 4.0 + Math.random() * 10.5,
-        vy: -(0.32 + Math.random() * 0.58),
-        popY: h * (0.14 + Math.random() * 0.52),
-        phase: Math.random() * Math.PI * 2,
-        wobbleSpeed: 0.05 + Math.random() * 0.05,
-        hue: i % 3 === 0 ? '#2dd4bf' : i % 3 === 1 ? '#d8b4fe' : '#a855f7'
-      });
-    }
-    const wispN = Math.max(8, Math.round(14 * densityScale));
+    const wispN = Math.max(6, Math.round(11 * densityScale));
     for (let i = 0; i < wispN; i++) {
       world.wisps.push({
         x: Math.random() * w,
         y: Math.random() * h,
-        size: 2.2 + Math.random() * 3.0,
-        vy: -(0.28 + Math.random() * 0.44),
+        size: 1.8 + Math.random() * 2.4,
+        vy: -(0.12 + Math.random() * 0.22),
         phase: Math.random() * Math.PI * 2,
         trail: [],
         spriteKey: i % 2 === 0 ? 'glowPurple' : 'glowTeal'
@@ -1356,15 +1343,18 @@ function drawManaWorld(ctx, world, dt, includeBurst = false) {
 }
 
 function triggerPlayerLifeImpulse(idx, delta) {
+  if (typeof ManaFX !== 'undefined') {
+    ManaFX.pulse(`player-${idx}`, delta);
+  }
   const world = canvasWorlds.get(`player-${idx}`);
   if (!world) return;
   const originX = delta > 0 ? world.width * 0.78 : world.width * 0.22;
   const originY = world.height * 0.5;
   const color = delta > 0 ? '#6ee7b7' : '#f87171';
-  const count = Math.abs(delta) >= 5 ? 16 : 9;
+  const count = Math.abs(delta) >= 5 ? 14 : 8;
   for (let i = 0; i < count; i++) {
     const a = Math.random() * Math.PI * 2;
-    const sp = 1.2 + Math.random() * 3.2;
+    const sp = 0.8 + Math.random() * 2.0;
     world.impulses.push({
       x: originX + (Math.random() - 0.5) * 28,
       y: originY + (Math.random() - 0.5) * 44,
@@ -1372,7 +1362,7 @@ function triggerPlayerLifeImpulse(idx, delta) {
       vy: Math.sin(a) * sp,
       size: 2.0 + Math.random() * 2.6,
       life: 0.9,
-      decay: 0.032 + Math.random() * 0.02,
+      decay: 0.025 + Math.random() * 0.015,
       color
     });
   }
@@ -1381,27 +1371,42 @@ function triggerPlayerLifeImpulse(idx, delta) {
 function triggerDiceBurst(color = '#f0cf85', count = 36) {
   const canvas = document.getElementById('tabletop-fx-canvas');
   if (!canvas) return;
+  if (typeof ManaFX !== 'undefined') {
+    ManaFX.pulse('bg-dice', color === '#ef4444' ? -1 : 1);
+  }
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const cx = (canvas.width / dpr) / 2;
   const cy = (canvas.height / dpr) * 0.44;
   for (let i = 0; i < count; i++) {
     const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.3;
-    const speed = 2.0 + Math.random() * 4.8;
+    const speed = 1.4 + Math.random() * 3.4;
     diceBurstParticles.push({
       x: cx,
       y: cy,
       vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 0.9,
-      size: 2.4 + Math.random() * 3.4,
+      vy: Math.sin(angle) * speed - 0.6,
+      size: 2.2 + Math.random() * 3.0,
       life: 1,
-      decay: 0.017 + Math.random() * 0.015,
+      decay: 0.015 + Math.random() * 0.012,
       color
     });
   }
 }
 
-function syncAndDrawCanvas(canvas, key, colors, dt, includeBurst = false) {
+function syncAndDrawCanvas(canvas, key, colors, dt, includeBurst = false, timeSec = 0, hasArt = false) {
   if (!canvas) return;
+
+  // Primär: Realistische GPU WebGL GLSL Dark-Fantasy Shader (Domain-Warped Rauch, Magma, Kaustiken, Licht)
+  if (typeof ManaFX !== 'undefined') {
+    if (!tabletopState.fxEnabled) {
+      ManaFX.clear(canvas, key);
+      return;
+    }
+    const ok = ManaFX.render(canvas, key, colors, timeSec, dt, hasArt);
+    if (ok) return;
+  }
+
+  // Fallback (falls ein Gerät kein WebGL hat): ruhige 2D-Sprite-Variante
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
@@ -1438,12 +1443,12 @@ function syncAndDrawCanvas(canvas, key, colors, dt, includeBurst = false) {
         flames: [], cracks: [], embers: [], ashes: [], rays: [], goldDust: [], feathers: [],
         caustics: [], bolts: [], orbs: [], runes: [], canopyRays: [], fireflies: [], leaves: [], dust: [], impulses: []
       };
-      drawManaWorld(ctx, emptyWorld, dt, true);
+      drawManaWorld(ctx, emptyWorld, dt * 0.45, true);
     }
     return;
   }
 
-  drawManaWorld(ctx, world, dt, includeBurst);
+  drawManaWorld(ctx, world, dt * 0.42, includeBurst);
 }
 
 function startTabletopFxLoop() {
@@ -1454,24 +1459,28 @@ function startTabletopFxLoop() {
     if (!tabletopState.open) return;
     const dt = fxLastTime ? Math.min(2, (ts - fxLastTime) / 16.67) : 1;
     fxLastTime = ts;
+    const timeSec = (ts || Date.now()) * 0.001;
 
-    // Hintergrund-Canvas (im Würfel-Modus: volle Magic-Land-FX des gewählten Würfel-Themes)
+    // Hintergrund-Canvas (im Würfel-Modus: volle GPU-Shader des gewählten Würfel-Themes)
     const bgCanvas = document.getElementById('tabletop-fx-canvas');
     if (bgCanvas) {
       if (tabletopState.mode === 'dice') {
-        syncAndDrawCanvas(bgCanvas, 'bg-dice', getDiceStageColors(), dt, true);
+        const hasDiceArt = tabletopState.diceStageTheme === 'commander' && Boolean(tabletopState.players[0].commanderImage);
+        syncAndDrawCanvas(bgCanvas, 'bg-dice', getDiceStageColors(), dt, true, timeSec, hasDiceArt);
       } else {
+        if (typeof ManaFX !== 'undefined') ManaFX.clear(bgCanvas, 'bg-dice');
         const ctx = bgCanvas.getContext('2d');
         if (ctx) ctx.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
       }
     }
 
-    // Im Lebenspunkte-Modus: Jeder Spieler bekommt SEINE EIGENE lebendige Mana-Land-Welt!
+    // Im Lebenspunkte-Modus: Jeder Spieler bekommt SEINEN EIGENEN realistischen GPU-Mana-Shader!
     if (tabletopState.mode === 'life') {
       for (let i = 0; i < tabletopState.playerCount; i++) {
         const pCanvas = document.getElementById(`tt-player-canvas-${i}`);
         if (pCanvas) {
-          syncAndDrawCanvas(pCanvas, `player-${i}`, tabletopState.players[i].colors, dt, false);
+          const p = tabletopState.players[i];
+          syncAndDrawCanvas(pCanvas, `player-${i}`, p.colors, dt, false, timeSec, Boolean(p.commanderImage));
         }
       }
     }
@@ -1572,6 +1581,7 @@ function closeTabletop() {
   tabletopState.fullscreen = false;
   tabletopState.fullscreenMenuOpen = false;
   if (typeof Dice3D !== 'undefined') Dice3D.detach();
+  if (typeof ManaFX !== 'undefined') ManaFX.dropAll();
   tabletopState.diceRolling = false;
   stopTabletopFxLoop();
   try {
@@ -1951,7 +1961,7 @@ function renderTabletopPlayerModal() {
       </div>
       <div class="grid grid-cols-5 gap-1.5">${colorButtons}</div>
       <p class="text-[11px] text-zinc-400 leading-snug">
-        Effekte mischen sich live (z. B. Sumpf-Rauch & Blasen + Vulkan-Flammen & Funken + Arkan-Blitze).
+        GPU-Shader mischen sich live (z. B. Sumpf-Schattenrauch + Vulkan-Magma + Tiefsee-Kaustiken + Kathedralen-Licht).
       </p>
     </div>
 

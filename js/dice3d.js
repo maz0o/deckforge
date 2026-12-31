@@ -726,9 +726,9 @@ const Dice3D = (() => {
         st.angVelX *= 0.93;
         st.angVelY *= 0.93;
       }
-      st.idlePhase += 0.025;
-      liftY = Math.sin(st.idlePhase) * 3.5;
-      const breath = qFromAxisAngle([0.2, 1, 0], Math.sin(st.idlePhase * 0.65) * 0.035);
+      st.idlePhase += 0.014;
+      liftY = Math.sin(st.idlePhase) * 2.5;
+      const breath = qFromAxisAngle([0.2, 1, 0], Math.sin(st.idlePhase * 0.55) * 0.025);
       renderQuat = qNorm(qMul(breath, st.quat));
     }
 
