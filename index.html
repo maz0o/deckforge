@@ -60,8 +60,8 @@
   </div>
 
   <!-- Header -->
-  <header class="sticky top-0 z-30 df-glass-bar border-b border-white/[0.06] pt-safe px-4 pb-3">
-    <div class="max-w-3xl mx-auto flex items-center justify-between gap-3">
+  <header class="sticky top-0 z-30 df-glass-bar border-b border-white/[0.06] pt-safe px-4 lg:px-6 pb-3">
+    <div class="max-w-[1600px] mx-auto flex items-center justify-between gap-3">
       <div class="flex items-center gap-2.5 min-w-0">
         <img src="./icons/icon-180.png?v=3" alt="DeckForge" class="w-9 h-9 rounded-xl border border-white/15 object-cover shrink-0 shadow-md bg-obsidian-900" />
         <div class="min-w-0">
@@ -69,6 +69,14 @@
           <p id="header-subtitle" class="text-[11px] text-zinc-500 leading-tight truncate">0 Karten · 1 Deck</p>
         </div>
       </div>
+
+      <!-- Desktop Top-Navigation (ab lg: 1024px) -->
+      <nav class="hidden lg:flex items-center gap-1 p-1 rounded-xl bg-obsidian-900/90 border border-white/[0.07]">
+        <button onclick="switchTab('collection')" data-tab="collection" class="df-top-nav-btn is-active">Sammlung</button>
+        <button onclick="switchTab('deck')" data-tab="deck" class="df-top-nav-btn">Deck-Studio</button>
+        <button onclick="switchTab('analysis')" data-tab="analysis" class="df-top-nav-btn">Analyse</button>
+        <button onclick="switchTab('import')" data-tab="import" class="df-top-nav-btn">Daten & Sync</button>
+      </nav>
 
       <div class="flex items-center gap-1.5 shrink-0">
         <button onclick="openTabletop('life')" title="Spieltisch: Leben & 3D-Würfel" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-obsidian-900 border border-gold-400/30 text-gold-300 hover:border-gold-400/55 active:scale-95 transition">
@@ -86,8 +94,8 @@
     </div>
   </header>
 
-  <!-- Hauptinhalt -->
-  <main class="max-w-3xl mx-auto px-4 pt-4 pb-content">
+  <!-- Hauptinhalt (volle Studio-Breite auf Desktop, kompakt auf Mobile) -->
+  <main class="max-w-[1600px] mx-auto px-4 lg:px-6 pt-4 pb-content lg:pb-10">
 
     <!-- Sync-Banner (nur sichtbar bei Konflikt mit ./data.json) -->
     <div id="sync-conflict-banner" class="hidden mb-4 rounded-2xl bg-amber-500/10 border border-amber-400/30 p-3.5 space-y-2.5">
@@ -208,7 +216,7 @@
           </div>
         </div>
 
-        <div id="deck-grid-container" class="grid grid-cols-2 gap-3"></div>
+        <div id="deck-grid-container" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5"></div>
       </div>
 
       <!-- ANSICHT B: STRUKTURIERTE DECK-DETAIL-ANSICHT -->
@@ -253,70 +261,79 @@
           </div>
         </div>
 
-        <!-- Einheitliche Deck- & Commander-Hero-Karte -->
-        <div id="deck-commander-card" class="df-card df-hero-surface rounded-2xl p-4 space-y-3">
-          <div id="deck-hero-backdrop" class="df-hero-backdrop opacity-0">
-            <div id="deck-hero-art" class="df-hero-art"></div>
-            <div id="deck-hero-aura" class="df-hero-aura"></div>
-            <div class="df-hero-fade"></div>
-          </div>
-          <div id="deck-commander-content"></div>
-
-          <!-- Aufklappbarer Spielplan direkt integriert -->
-          <div id="deck-guide-wrapper" class="hidden pt-2.5 border-t border-white/[0.07]">
-            <button onclick="toggleDeckGuide()" class="w-full flex items-center justify-between text-left">
-              <span class="text-xs font-medium text-zinc-300">Spielplan: <strong id="deck-guide-archetype" class="text-zinc-100"></strong></span>
-              <span id="deck-guide-chevron" class="text-[11px] text-zinc-400">Details ▾</span>
-            </button>
-            <div id="deck-guide-content" class="hidden pt-2.5 space-y-2.5"></div>
-          </div>
-        </div>
-
-        <!-- Klare, aufgeräumte Status- & Balance-Leiste -->
-        <div class="df-card rounded-2xl p-3.5 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-baseline gap-2">
-              <span class="text-base font-bold tabular-nums text-zinc-100" id="deck-progress-text">0 / 100</span>
-              <span class="text-[11px] text-zinc-500 tabular-nums" id="deck-total-eur">0,00 €</span>
+        <!-- Desktop 2-Spalten-Kopf: Hero + Status/Balance kompakt nebeneinander, damit das Board sofort sichtbar ist -->
+        <div class="grid grid-cols-1 lg:grid-cols-[1.1fr_1fr] gap-3.5 items-stretch">
+          <!-- Einheitliche Deck- & Commander-Hero-Karte -->
+          <div id="deck-commander-card" class="df-card df-hero-surface rounded-2xl p-4 space-y-3 flex flex-col justify-between">
+            <div id="deck-hero-backdrop" class="df-hero-backdrop opacity-0">
+              <div id="deck-hero-art" class="df-hero-art"></div>
+              <div id="deck-hero-aura" class="df-hero-aura"></div>
+              <div class="df-hero-fade"></div>
             </div>
-            <button onclick="openDeckDoctorFromDeck()" id="deck-health-pill" class="text-[11px] font-semibold text-zinc-400 hover:text-zinc-200 transition">Doktor —</button>
+            <div id="deck-commander-content"></div>
+
+            <!-- Aufklappbarer Spielplan direkt integriert -->
+            <div id="deck-guide-wrapper" class="hidden pt-2.5 border-t border-white/[0.07]">
+              <button onclick="toggleDeckGuide()" class="w-full flex items-center justify-between text-left">
+                <span class="text-xs font-medium text-zinc-300">Spielplan: <strong id="deck-guide-archetype" class="text-zinc-100"></strong></span>
+                <span id="deck-guide-chevron" class="text-[11px] text-zinc-400">Details ▾</span>
+              </button>
+              <div id="deck-guide-content" class="hidden pt-2.5 space-y-2.5"></div>
+            </div>
           </div>
 
-          <div class="w-full h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
-            <div id="deck-progress-bar" class="h-full bg-gold-400 transition-all duration-300" style="width: 0%"></div>
+          <!-- Klare, aufgeräumte Status- & Balance-Leiste -->
+          <div class="df-card rounded-2xl p-3.5 space-y-3 flex flex-col justify-between">
+            <div class="space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-baseline gap-2">
+                  <span class="text-base font-bold tabular-nums text-zinc-100" id="deck-progress-text">0 / 100</span>
+                  <span class="text-[11px] text-zinc-500 tabular-nums" id="deck-total-eur">0,00 €</span>
+                </div>
+                <button onclick="openDeckDoctorFromDeck()" id="deck-health-pill" class="text-[11px] font-semibold text-zinc-400 hover:text-zinc-200 transition">Doktor —</button>
+              </div>
+
+              <div class="w-full h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
+                <div id="deck-progress-bar" class="h-full bg-gold-400 transition-all duration-300" style="width: 0%"></div>
+              </div>
+
+              <!-- 4 interaktive Balance-Kacheln (Tippen öffnet direkt passenden Picker) -->
+              <div id="deck-checklist-compact" class="grid grid-cols-4 gap-1.5"></div>
+
+              <!-- Illegale-Karten-Warnung (nur bei Bedarf) -->
+              <div id="deck-illegal-alert" class="hidden pt-2 border-t border-white/[0.07] flex items-center justify-between gap-2">
+                <span id="deck-illegal-text" class="text-[11px] text-red-300 font-medium"></span>
+                <button onclick="removeIllegalCardsFromDeck()" class="px-2.5 py-1 rounded-lg bg-red-500/20 border border-red-500/35 text-red-200 text-[10px] font-semibold shrink-0 active:scale-95">Entfernen</button>
+              </div>
+
+              <!-- Aus anderem Deck leihen (nur sichtbar bei Überschneidungen) -->
+              <details id="deck-borrowed-alert" class="hidden pt-2 border-t border-white/[0.07] group/borrow">
+                <summary class="cursor-pointer list-none flex items-center justify-between gap-2 text-[11px]">
+                  <span id="deck-borrowed-summary" class="text-zinc-300 font-medium"></span>
+                  <span class="text-zinc-500 text-[10px] group-open/borrow:rotate-180 transition-transform">▾</span>
+                </summary>
+                <div id="deck-borrowed-body" class="pt-2 space-y-2"></div>
+              </details>
+            </div>
+
+            <button onclick="openDeckPicker('all')" class="w-full py-2.5 rounded-xl bg-zinc-100 hover:bg-white text-obsidian-950 text-xs font-bold active:scale-[0.99] transition flex items-center justify-center gap-1.5">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
+              <span>Karten aus Sammlung hinzufügen</span>
+            </button>
           </div>
-
-          <!-- 4 interaktive Balance-Kacheln (Tippen öffnet direkt passenden Picker) -->
-          <div id="deck-checklist-compact" class="grid grid-cols-4 gap-1.5"></div>
-
-          <!-- Illegale-Karten-Warnung (nur bei Bedarf) -->
-          <div id="deck-illegal-alert" class="hidden pt-2 border-t border-white/[0.07] flex items-center justify-between gap-2">
-            <span id="deck-illegal-text" class="text-[11px] text-red-300 font-medium"></span>
-            <button onclick="removeIllegalCardsFromDeck()" class="px-2.5 py-1 rounded-lg bg-red-500/20 border border-red-500/35 text-red-200 text-[10px] font-semibold shrink-0 active:scale-95">Entfernen</button>
-          </div>
-
-          <!-- Aus anderem Deck leihen (nur sichtbar bei Überschneidungen) -->
-          <details id="deck-borrowed-alert" class="hidden pt-2 border-t border-white/[0.07] group/borrow">
-            <summary class="cursor-pointer list-none flex items-center justify-between gap-2 text-[11px]">
-              <span id="deck-borrowed-summary" class="text-zinc-300 font-medium"></span>
-              <span class="text-zinc-500 text-[10px] group-open/borrow:rotate-180 transition-transform">▾</span>
-            </summary>
-            <div id="deck-borrowed-body" class="pt-2 space-y-2"></div>
-          </details>
-
-          <button onclick="openDeckPicker('all')" class="w-full py-2.5 rounded-xl bg-zinc-100 hover:bg-white text-obsidian-950 text-xs font-bold active:scale-[0.99] transition flex items-center justify-center gap-1.5">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
-            <span>Karten aus Sammlung hinzufügen</span>
-          </button>
         </div>
 
-        <!-- Sub-Navigation: Deckliste vs. Merkliste -->
-        <div class="df-segmented grid-cols-2">
-          <button id="deck-sub-cards-btn" onclick="setDeckSubTab('cards')" class="df-seg-btn active">Deckliste</button>
-          <button id="deck-sub-wants-btn" onclick="setDeckSubTab('wants')" class="df-seg-btn">Merkliste (Wants)</button>
+        <!-- Sub-Navigation: Deckliste vs. Merkliste + Desktop Board-Steuerung -->
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div class="df-segmented grid-cols-2 sm:w-72">
+            <button id="deck-sub-cards-btn" onclick="setDeckSubTab('cards')" class="df-seg-btn active">Deckliste</button>
+            <button id="deck-sub-wants-btn" onclick="setDeckSubTab('wants')" class="df-seg-btn">Merkliste (Wants)</button>
+          </div>
+
+          <div id="deck-view-toolbar" class="flex items-center justify-between sm:justify-end gap-2 flex-wrap"></div>
         </div>
 
-        <!-- Sub-View: Gruppierte Deckliste -->
+        <!-- Sub-View: Gruppierte Deckliste ODER Desktop Visual Card Stacks -->
         <div id="deck-sub-cards" class="subview-section active space-y-3">
           <div id="deck-list-container" class="space-y-3.5"></div>
         </div>
@@ -359,7 +376,7 @@
     <!-- ========================================== -->
     <!-- TAB 3: ANALYSE (MIT SEGMENTED CONTROL)     -->
     <!-- ========================================== -->
-    <section id="tab-analysis" class="view-section space-y-3.5">
+    <section id="tab-analysis" class="view-section space-y-3.5 max-w-4xl mx-auto">
       <!-- Aktives Deck (sofort sichtbar & direkt wechselbar) -->
       <div id="analysis-active-deck-bar"></div>
 
@@ -509,7 +526,7 @@
     <!-- ========================================== -->
     <!-- TAB 4: DATEN (IMPORT & SYNC)               -->
     <!-- ========================================== -->
-    <section id="tab-import" class="view-section space-y-3.5">
+    <section id="tab-import" class="view-section space-y-3.5 max-w-4xl mx-auto">
       <!-- Sync & Backup (data.json) -->
       <div class="df-card rounded-2xl p-4 space-y-3.5">
         <div class="flex items-start justify-between gap-3">
@@ -690,8 +707,8 @@
 
   </main>
 
-  <!-- Bottom Navigation Bar -->
-  <nav class="fixed bottom-0 inset-x-0 z-40 df-glass-bar border-t border-white/[0.06] pb-safe-nav">
+  <!-- Bottom Navigation Bar (nur Mobile / Tablet, Desktop nutzt Top-Nav im Header) -->
+  <nav class="lg:hidden fixed bottom-0 inset-x-0 z-40 df-glass-bar border-t border-white/[0.06] pb-safe-nav">
     <div class="max-w-3xl mx-auto grid grid-cols-4 pt-2 px-2">
       <button onclick="switchTab('collection')" data-tab="collection" class="nav-btn flex flex-col items-center gap-1 py-1 text-zinc-100 transition active:scale-95">
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -1031,6 +1048,7 @@
   <script defer src="./js/tabletop.js"></script>
   <script defer src="./js/friends.js"></script>
   <script defer src="./js/aiswipe.js"></script>
+  <script defer src="./js/desktop_board.js"></script>
   <script defer src="./js/app.js"></script>
 </body>
 </html>

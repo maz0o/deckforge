@@ -191,6 +191,9 @@ function switchTab(tabId) {
     btn.classList.toggle('text-zinc-100', isActive);
     btn.classList.toggle('text-zinc-500', !isActive);
   });
+  document.querySelectorAll('.df-top-nav-btn').forEach(btn => {
+    btn.classList.toggle('is-active', btn.dataset.tab === tabId);
+  });
 
   dirtyViews.delete(tabId);
   if (tabId === 'collection') renderCollection();
@@ -1241,7 +1244,7 @@ function renderCollection() {
   _collectionRenderCtx = { activeDeck, commander, deckEntryMap, usageIndex, viewMode: state.viewMode };
   _collectionRenderedCount = Math.min(COLLECTION_PAGE_SIZE, filtered.length);
 
-  container.className = state.viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-2.5' : 'df-list-group';
+  container.className = state.viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3' : 'df-list-group';
   container.innerHTML = filtered.slice(0, _collectionRenderedCount).map(c => renderCollectionCardHtml(c, _collectionRenderCtx)).join('');
   attachCollectionSentinel(container);
 }
@@ -1625,6 +1628,41 @@ function renderDeck() {
   renderDeckChecklistCompact(audit);
   renderDeckBorrowedOverview(deck);
   renderWantsList();
+
+  // Desktop Visual Board Toolbar (Karten-Board vs. Liste + Gruppierung nach Typ / Rolle / Kurve)
+  const displayMode = typeof resolveDeckDisplayMode === 'function' ? resolveDeckDisplayMode() : 'list';
+  const toolbarEl = document.getElementById('deck-view-toolbar');
+  if (toolbarEl && typeof setDeckDisplayMode === 'function') {
+    const grp = typeof desktopBoardState !== 'undefined' ? desktopBoardState.groupBy : 'type';
+    const trayOn = typeof desktopBoardState !== 'undefined' ? desktopBoardState.trayOpen : true;
+    const pill = (active) => `px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+      active ? 'bg-zinc-100 text-obsidian-950' : 'text-zinc-400 hover:text-zinc-200'
+    }`;
+    toolbarEl.innerHTML = `
+      ${displayMode === 'board' ? `
+        <div class="inline-flex items-center p-0.5 rounded-xl bg-obsidian-900 border border-white/[0.08]">
+          <button onclick="setDeckBoardGroupBy('type')" class="${pill(grp === 'type')}">Typ</button>
+          <button onclick="setDeckBoardGroupBy('role')" class="${pill(grp === 'role')}">Rolle</button>
+          <button onclick="setDeckBoardGroupBy('cmc')" class="${pill(grp === 'cmc')}">Kurve</button>
+        </div>
+        <button onclick="toggleStudioTray()" class="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition ${
+          trayOn ? 'bg-gold-400/12 border-gold-400/35 text-gold-300' : 'bg-obsidian-900 border-white/[0.08] text-zinc-400 hover:text-zinc-200'
+        }">
+          <span>Sammlung ${trayOn ? 'ausblenden' : 'einblenden'}</span>
+        </button>
+      ` : ''}
+      <div class="inline-flex items-center p-0.5 rounded-xl bg-obsidian-900 border border-white/[0.08]">
+        <button onclick="setDeckDisplayMode('board')" class="${pill(displayMode === 'board')}">Karten-Board</button>
+        <button onclick="setDeckDisplayMode('list')" class="${pill(displayMode === 'list')}">Liste</button>
+      </div>
+    `;
+  }
+
+  // Wenn Karten-Board aktiv ist -> Archidekt/Moxfield Visual Stacks mit Drag & Drop rendern!
+  if (displayMode === 'board' && typeof renderDeckVisualBoard === 'function') {
+    renderDeckVisualBoard(deck, cmd);
+    return;
+  }
 
   // Gruppierte Deckliste mit ruhigen iOS-Hairline-Listen (.df-list-group / .df-list-row)
   const listContainer = document.getElementById('deck-list-container');

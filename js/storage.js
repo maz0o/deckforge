@@ -1139,7 +1139,7 @@ async function pushDataJsonToGitHub() {
       payload
     };
     saveState({ touchData: false });
-    showToast('data.json direkt auf GitHub gespeichert! (Netlify aktualisiert gleich)');
+    showToast('data.json direkt auf GitHub gespeichert! (GitHub Pages aktualisiert gleich)');
   } catch (err) {
     showToast(`GitHub-Sync fehlgeschlagen: ${err.message || 'Token/Rechte prüfen'}`);
   } finally {
