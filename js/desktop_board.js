@@ -84,28 +84,15 @@ function renderStudioPreviewPane() {
   const roles = getCardDisplayRoles(card, entry?.tags || [], 3);
 
   pane.innerHTML = `
-    <div class="df-card rounded-2xl p-2.5 space-y-2">
-      <div onclick="openCardModal('${safeId}')" class="relative aspect-[5/7] w-full max-w-[218px] mx-auto rounded-xl overflow-hidden bg-obsidian-950 ring-1 ring-white/12 cursor-pointer group">
+    <div class="space-y-2">
+      <div onclick="openCardModal('${safeId}')" class="relative aspect-[5/7] w-full max-w-[238px] mx-auto rounded-xl overflow-hidden bg-obsidian-950 shadow-2xl ring-1 ring-white/12 cursor-pointer group">
         <img src="${escapeAttr(card.image)}" alt="${escapeHtml(card.name)}"
           onerror="this.src='https://placehold.co/320x448/101218/d4af64?text=${encodeURIComponent(card.name)}'"
           class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" />
       </div>
-
-      <div class="space-y-1">
-        <div class="flex items-start justify-between gap-2">
-          <p class="text-xs font-bold text-zinc-100 leading-tight truncate">${escapeHtml(card.name)}</p>
-          <span class="text-[11px] font-semibold text-zinc-300 tabular-nums shrink-0">${formatEur(card.price_eur)}</span>
-        </div>
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[10px] text-zinc-500 truncate">${escapeHtml(card.type_line || '')}</span>
-          <span class="flex items-center gap-0.5 shrink-0 scale-90 origin-right">${renderManaPips(card.mana_cost)}</span>
-        </div>
-        <div class="flex items-center flex-wrap gap-1">
-          ${isCmd ? '<span class="role-chip role-synergy">Commander</span>' : entry ? `<span class="role-chip role-neutral">${entry.qty}× im Deck</span>` : ''}
-          ${syn && syn.kind === 'synergy' && syn.score > 0 ? `<span class="role-chip role-synergy">${getRoleIconSvg('Synergie')}<span>${'★'.repeat(syn.score)}</span></span>` : ''}
-          ${renderRoleChipsHtml(roles)}
-        </div>
-        ${syn && syn.reason && syn.score > 0 ? `<p class="text-[10.5px] text-zinc-400 leading-snug line-clamp-2">${escapeHtml(syn.reason)}</p>` : ''}
+      <div class="px-1 flex items-center justify-between gap-2">
+        <p class="text-xs font-semibold text-zinc-200 truncate">${escapeHtml(card.name)}</p>
+        <span class="text-xs text-zinc-400 tabular-nums shrink-0">${formatEur(card.price_eur)}</span>
       </div>
     </div>
   `;
@@ -363,9 +350,6 @@ function renderStudioCollectionTray() {
   const filterBtns = [
     { key: 'all', label: 'Alle' },
     { key: 'synergy', label: 'Synergie' },
-    { key: 'Ramp', label: 'Ramp' },
-    { key: 'Card Draw', label: 'Draw' },
-    { key: 'Removal', label: 'Removal' },
     { key: 'lands', label: 'Länder' }
   ];
 
@@ -458,6 +442,14 @@ function renderStudioCollectionTray() {
 // ==========================================
 // HAUPT-RENDERER: DESKTOP VISUAL BOARD
 // ==========================================
+function openDeckPickerOrTray() {
+  if (typeof window !== 'undefined' && window.innerWidth >= 1024 && resolveDeckDisplayMode() === 'board') {
+    toggleStudioTray();
+  } else {
+    openDeckPicker('all');
+  }
+}
+
 function renderDeckVisualBoard(deck, cmd) {
   const container = document.getElementById('deck-list-container');
   if (!container) return;
@@ -513,12 +505,9 @@ function renderDeckVisualBoard(deck, cmd) {
         ondragleave="handleStudioColumnDragLeave(event, this)"
         ondrop="handleStudioColumnDrop(event, '${safeColKey}', this)"
       >
-        <div class="flex items-center justify-between gap-2 px-1 pb-2">
-          <div class="flex items-center gap-1.5 min-w-0">
-            ${getRoleIconSvg(col.key, 'w-3.5 h-3.5 text-zinc-400 shrink-0')}
-            <h3 class="text-xs font-bold text-zinc-200 truncate">${escapeHtml(col.label)}</h3>
-          </div>
-          <span class="px-1.5 py-0.5 rounded-md bg-white/[0.05] text-[10px] font-bold text-zinc-400 tabular-nums shrink-0">${col.totalQty}</span>
+        <div class="flex items-baseline justify-between gap-2 pb-2 mb-2.5 border-b border-white/[0.08]">
+          <h3 class="text-xs font-semibold text-zinc-200 truncate tracking-tight">${escapeHtml(col.label)}</h3>
+          <span class="text-xs font-semibold text-zinc-500 tabular-nums shrink-0">${col.totalQty}</span>
         </div>
         ${cardsHtml}
       </div>

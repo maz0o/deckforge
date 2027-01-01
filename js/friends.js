@@ -1798,8 +1798,19 @@ function renderFriendsExplorer() {
     </div>
   ` : '';
 
+  const backBarHtml = `
+    <div class="flex items-center justify-between gap-2 pb-1">
+      <button onclick="setCollectionScope('own')" class="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg bg-obsidian-900 border border-white/[0.08] text-xs font-semibold text-zinc-200 active:scale-95 transition">
+        <svg class="w-3.5 h-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        <span>Meine Sammlung</span>
+      </button>
+      <span class="text-xs font-semibold text-emerald-300/90">Freunde & Tausch (getrennt)</span>
+    </div>
+  `;
+
   if (!friend) {
     pane.innerHTML = `
+      ${backBarHtml}
       ${ioBoxHtml}
       <div class="df-card rounded-2xl p-6 text-center space-y-2">
         <p class="text-sm font-bold text-zinc-100">Noch kein Kumpel-Binder geladen</p>
@@ -1817,6 +1828,7 @@ function renderFriendsExplorer() {
   }`;
 
   pane.innerHTML = `
+    ${backBarHtml}
     <!-- Kumpel-Auswahl & Getrennt-Badge -->
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1">

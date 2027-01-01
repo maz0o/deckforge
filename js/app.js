@@ -1028,6 +1028,7 @@ function toggleSortBySynergy() {
 
 function setViewMode(mode) {
   state.viewMode = mode;
+  try { localStorage.setItem('deckforge_view_pref_set', '1'); } catch (_) {}
   saveState({ touchData: false });
   renderCollection();
 }
@@ -1059,28 +1060,23 @@ function renderCollectionCardHtml(card, ctx) {
 
   if (viewMode === 'grid') {
     return `
-      <div onclick="openCardModal('${safeId}')" class="df-grid-item cursor-pointer df-card rounded-xl ${isDirectSyn && !usage.allUsedElsewhere ? 'border-gold-400/40' : ''} ${isGreyedOut ? 'opacity-45' : ''} overflow-hidden flex flex-col active:scale-[0.99] transition">
-        <div class="relative aspect-[240/336] bg-obsidian-950">
+      <div onclick="openCardModal('${safeId}')" class="df-grid-item cursor-pointer group ${isGreyedOut ? 'opacity-40' : ''} flex flex-col gap-1.5 active:scale-[0.99] transition">
+        <div class="relative aspect-[5/7] rounded-xl overflow-hidden bg-obsidian-950 ring-1 ${isDirectSyn && !usage.allUsedElsewhere ? 'ring-gold-400/55' : 'ring-white/10'} group-hover:ring-white/25 transition shadow-lg">
           <img src="${escapeAttr(card.image)}" alt="${safeName}" loading="lazy" decoding="async"
             onerror="this.src='https://placehold.co/240x336/13151c/a1a1aa?text=${encodeURIComponent(card.name)}'"
             class="w-full h-full object-cover ${usage.allUsedElsewhere ? 'grayscale' : ''}" />
-          ${isLegalCommander(card) ? `<span class="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-obsidian-950/90 border border-gold-400/40 text-gold-300 text-[9px] font-bold">CMD</span>` : ''}
-          ${usage.allUsedElsewhere ? `<span class="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-obsidian-950/90 border border-white/15 text-zinc-300 text-[9px] font-semibold max-w-[65%] truncate">In: ${escapeHtml(usage.otherDeckNames[0])}</span>` : ''}
-          ${isDirectSyn ? `<span class="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-obsidian-950/90 border border-gold-400/40 text-gold-300 text-[9px] font-bold">${'★'.repeat(syn.score)}</span>` : ''}
-          <span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-obsidian-950/85 text-zinc-200 text-[10px] font-semibold tabular-nums">${formatEur(card.price_eur)}</span>
+          ${inDeck ? `<span class="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-obsidian-950/90 border border-emerald-400/45 text-emerald-300 text-[10px] font-bold">${isCmd ? 'CMD' : `${deckEntry.qty}×`}</span>` : ''}
         </div>
-        <div class="p-2.5 flex-1 flex flex-col justify-between gap-2">
-          <div>
-            <p class="text-xs font-semibold leading-snug line-clamp-1">${safeName}</p>
-            <div class="flex items-center gap-0.5 mt-1">${renderManaPips(card.mana_cost)}</div>
+        <div class="px-0.5 flex items-center justify-between gap-1.5" onclick="event.stopPropagation()">
+          <div class="min-w-0" onclick="openCardModal('${safeId}')">
+            <p class="text-xs font-medium text-zinc-200 truncate">${safeName}</p>
+            <p class="text-[10px] text-zinc-500 tabular-nums">${formatEur(card.price_eur)}${card.quantity > 1 ? ` · ${card.quantity}×` : ''}</p>
           </div>
-          <div class="flex gap-1.5" onclick="event.stopPropagation()">
-            ${isIllegal
-              ? `<button disabled class="flex-1 py-1.5 rounded-lg bg-obsidian-850 text-zinc-500 text-[10px] font-semibold cursor-not-allowed">Falsche Farbe</button>`
-              : `<button onclick="addToDeck('${safeId}')" class="flex-1 py-1.5 rounded-lg ${inDeck ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300' : 'bg-zinc-100 text-obsidian-950'} text-[10px] font-bold active:scale-95">
-                  ${isCmd ? 'Commander' : deckEntry ? `Im Deck (${deckEntry.qty})` : '+ Deck'}
-                </button>`}
-          </div>
+          ${isIllegal
+            ? `<span class="text-[10px] text-zinc-600 shrink-0">—</span>`
+            : `<button onclick="addToDeck('${safeId}')" class="px-2 py-1 rounded-lg ${inDeck ? 'bg-white/[0.07] text-zinc-300' : 'bg-zinc-100 text-obsidian-950'} text-[11px] font-bold shrink-0 active:scale-95">
+                ${isCmd ? 'CMD' : inDeck ? '+1' : '+'}
+              </button>`}
         </div>
       </div>
     `;
@@ -1159,8 +1155,8 @@ function renderCollection() {
   const activeDeck = getActiveDeck();
   const commander = activeDeck.commanderId ? getCardById(activeDeck.commanderId) : null;
 
-  const chipStyle = (active) => `shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition active:scale-95 ${
-    active ? 'bg-zinc-100 border-zinc-100 text-obsidian-950 font-semibold' : 'bg-obsidian-900 border-white/10 text-zinc-300'
+  const chipStyle = (active) => `shrink-0 px-3 py-2 rounded-xl text-xs font-medium border transition active:scale-95 ${
+    active ? 'bg-zinc-100 border-zinc-100 text-obsidian-950 font-semibold' : 'bg-obsidian-900 border-white/10 text-zinc-300 hover:text-zinc-100'
   }`;
 
   document.getElementById('filter-commander-btn').className = chipStyle(state.filters.onlyCommanders);
@@ -1170,10 +1166,10 @@ function renderCollection() {
   const sortSynBtn = document.getElementById('sort-synergy-btn');
   if (sortSynBtn) sortSynBtn.className = chipStyle(state.filters.sortBySynergy);
 
-  document.getElementById('view-list-btn').className = `px-2.5 py-2 rounded-lg text-xs font-medium transition ${
+  document.getElementById('view-list-btn').className = `px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
     state.viewMode === 'list' ? 'bg-obsidian-800 text-zinc-100' : 'text-zinc-400'
   }`;
-  document.getElementById('view-grid-btn').className = `px-2.5 py-2 rounded-lg text-xs font-medium transition ${
+  document.getElementById('view-grid-btn').className = `px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
     state.viewMode === 'grid' ? 'bg-obsidian-800 text-zinc-100' : 'text-zinc-400'
   }`;
 
@@ -1588,6 +1584,12 @@ function renderDeck() {
     `;
   }
 
+  // Kompakter Studio-Titel & Pips in der einzeiligen Kopfzeile
+  const studioTitleEl = document.getElementById('deck-studio-title');
+  const studioPipsEl = document.getElementById('deck-studio-pips');
+  if (studioTitleEl) studioTitleEl.textContent = deck.name;
+  if (studioPipsEl) studioPipsEl.innerHTML = renderIdentityPips(colors);
+
   // Fortschritt, Gesamtwert & Health-Pill
   const count = getDeckCount(deck);
   let totalEur = cmd ? (Number(cmd.price_eur) || 0) : 0;
@@ -1598,13 +1600,13 @@ function renderDeck() {
   const pct = Math.min(100, Math.round((count / Math.max(1, targetSize)) * 100));
   document.getElementById('deck-progress-text').textContent = `${count} / ${targetSize}`;
   const eurEl = document.getElementById('deck-total-eur');
-  if (eurEl) eurEl.textContent = `· ${formatEur(totalEur)}`;
+  if (eurEl) eurEl.textContent = formatEur(totalEur);
   document.getElementById('deck-progress-bar').style.width = `${pct}%`;
 
   const healthPill = document.getElementById('deck-health-pill');
   if (healthPill) {
-    healthPill.className = `text-[11px] font-semibold hover:underline transition ${audit.scoreTone}`;
-    healthPill.textContent = `Doktor: ${audit.score}/100 →`;
+    healthPill.className = `px-2.5 h-8 rounded-lg bg-obsidian-900 border border-white/[0.08] text-xs font-semibold active:scale-95 transition ${audit.scoreTone}`;
+    healthPill.textContent = `Doktor ${audit.score}`;
   }
 
   // Illegale Karten Hinweis (nur bei Bedarf)
@@ -1629,32 +1631,25 @@ function renderDeck() {
   renderDeckBorrowedOverview(deck);
   renderWantsList();
 
-  // Desktop Visual Board Toolbar (Karten-Board vs. Liste + Gruppierung nach Typ / Rolle / Kurve)
+  // Ultra-simple Board-Steuerung: nur Typ | Kurve | Rolle + Ansicht-Toggle
   const displayMode = typeof resolveDeckDisplayMode === 'function' ? resolveDeckDisplayMode() : 'list';
   const toolbarEl = document.getElementById('deck-view-toolbar');
   if (toolbarEl && typeof setDeckDisplayMode === 'function') {
     const grp = typeof desktopBoardState !== 'undefined' ? desktopBoardState.groupBy : 'type';
-    const trayOn = typeof desktopBoardState !== 'undefined' ? desktopBoardState.trayOpen : true;
-    const pill = (active) => `px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-      active ? 'bg-zinc-100 text-obsidian-950' : 'text-zinc-400 hover:text-zinc-200'
+    const pill = (active) => `px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+      active ? 'bg-white/[0.12] text-zinc-50' : 'text-zinc-400 hover:text-zinc-200'
     }`;
     toolbarEl.innerHTML = `
       ${displayMode === 'board' ? `
-        <div class="inline-flex items-center p-0.5 rounded-xl bg-obsidian-900 border border-white/[0.08]">
+        <div class="inline-flex items-center p-0.5 rounded-lg bg-obsidian-900 border border-white/[0.08]">
           <button onclick="setDeckBoardGroupBy('type')" class="${pill(grp === 'type')}">Typ</button>
-          <button onclick="setDeckBoardGroupBy('role')" class="${pill(grp === 'role')}">Rolle</button>
           <button onclick="setDeckBoardGroupBy('cmc')" class="${pill(grp === 'cmc')}">Kurve</button>
+          <button onclick="setDeckBoardGroupBy('role')" class="${pill(grp === 'role')}">Rolle</button>
         </div>
-        <button onclick="toggleStudioTray()" class="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition ${
-          trayOn ? 'bg-gold-400/12 border-gold-400/35 text-gold-300' : 'bg-obsidian-900 border-white/[0.08] text-zinc-400 hover:text-zinc-200'
-        }">
-          <span>Sammlung ${trayOn ? 'ausblenden' : 'einblenden'}</span>
-        </button>
       ` : ''}
-      <div class="inline-flex items-center p-0.5 rounded-xl bg-obsidian-900 border border-white/[0.08]">
-        <button onclick="setDeckDisplayMode('board')" class="${pill(displayMode === 'board')}">Karten-Board</button>
-        <button onclick="setDeckDisplayMode('list')" class="${pill(displayMode === 'list')}">Liste</button>
-      </div>
+      <button onclick="setDeckDisplayMode('${displayMode === 'board' ? 'list' : 'board'}')" class="px-2.5 h-8 rounded-lg bg-obsidian-900 border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-zinc-100 active:scale-95 transition">
+        ${displayMode === 'board' ? 'Liste' : 'Karten'}
+      </button>
     `;
   }
 
@@ -3461,6 +3456,10 @@ window.addEventListener('keydown', (e) => {
 
 // Init
 window.addEventListener('DOMContentLoaded', () => {
+  // Auf Desktop standardmäßig visuelle Karten-Ansicht statt enger Handy-Liste!
+  if (window.innerWidth >= 1024 && !localStorage.getItem('deckforge_view_pref_set')) {
+    state.viewMode = 'grid';
+  }
   renderAllViews();
   if (typeof renderTradeSummaryCard === 'function') renderTradeSummaryCard();
   syncFromRemoteDataJson({ manual: false });

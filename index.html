@@ -73,9 +73,9 @@
       <!-- Desktop Top-Navigation (ab lg: 1024px) -->
       <nav class="hidden lg:flex items-center gap-1 p-1 rounded-xl bg-obsidian-900/90 border border-white/[0.07]">
         <button onclick="switchTab('collection')" data-tab="collection" class="df-top-nav-btn is-active">Sammlung</button>
-        <button onclick="switchTab('deck')" data-tab="deck" class="df-top-nav-btn">Deck-Studio</button>
+        <button onclick="switchTab('deck')" data-tab="deck" class="df-top-nav-btn">Decks</button>
         <button onclick="switchTab('analysis')" data-tab="analysis" class="df-top-nav-btn">Analyse</button>
-        <button onclick="switchTab('import')" data-tab="import" class="df-top-nav-btn">Daten & Sync</button>
+        <button onclick="switchTab('import')" data-tab="import" class="df-top-nav-btn">Daten</button>
       </nav>
 
       <div class="flex items-center gap-1.5 shrink-0">
@@ -122,69 +122,63 @@
     <!-- ========================================== -->
     <!-- TAB 1: SAMMLUNG & GETRENNTE FREUNDE-BINDER -->
     <!-- ========================================== -->
-    <section id="tab-collection" class="view-section active space-y-3">
-      <!-- Klarer Datenbank-Umschalter (Meine Sammlung vs. Getrennte Freundes-Binder) -->
-      <div class="df-segmented grid-cols-2">
-        <button id="scope-own-btn" onclick="setCollectionScope('own')" class="df-seg-btn active">Meine Sammlung</button>
-        <button id="scope-friends-btn" onclick="setCollectionScope('friends')" class="df-seg-btn">Freunde & Tausch</button>
-      </div>
-
+    <section id="tab-collection" class="view-section active space-y-3.5">
       <!-- EIGENE SAMMLUNG -->
-      <div id="own-collection-pane" class="space-y-3">
-        <!-- Suche & kompakte Filter -->
-        <div class="space-y-2.5">
-          <div class="flex gap-2">
-            <div class="relative flex-1">
-              <svg class="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
-              </svg>
-              <input
-                id="search-input"
-                type="text"
-                placeholder="Karte, Typ oder Effekt suchen..."
-                oninput="debouncedRenderCollection()"
-                class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-obsidian-900 border border-white/10 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-gold-400/60 transition"
-              />
-            </div>
-            <div class="flex items-center bg-obsidian-900 border border-white/10 rounded-xl p-0.5 shrink-0">
-              <button id="view-list-btn" onclick="setViewMode('list')" class="px-2.5 py-2 rounded-lg text-xs font-medium bg-obsidian-800 text-zinc-100 transition">Liste</button>
-              <button id="view-grid-btn" onclick="setViewMode('grid')" class="px-2.5 py-2 rounded-lg text-xs font-medium text-zinc-400 transition">Grid</button>
-            </div>
+      <div id="own-collection-pane" class="space-y-3.5">
+        <!-- EINE einzige ruhige Such- & Filter-Zeile -->
+        <div class="flex flex-col md:flex-row md:items-center gap-2.5">
+          <div class="relative flex-1">
+            <svg class="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+            </svg>
+            <input
+              id="search-input"
+              type="text"
+              placeholder="Karte, Typ oder Text suchen..."
+              oninput="debouncedRenderCollection()"
+              class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-obsidian-900 border border-white/10 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-gold-400/60 transition"
+            />
           </div>
 
-          <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-            <button onclick="openCommanderFinder()" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold border transition active:scale-95 bg-gold-400/15 border-gold-400/40 text-gold-300">
-              Commander-Finder
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+            <button id="filter-commander-btn" onclick="toggleFilter('onlyCommanders')" class="shrink-0 px-3 py-2 rounded-xl text-xs font-medium border transition active:scale-95 bg-obsidian-900 border-white/10 text-zinc-300">
+              Commander
             </button>
-            <button id="filter-commander-btn" onclick="toggleFilter('onlyCommanders')" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition active:scale-95 bg-obsidian-900 border-white/10 text-zinc-300">
-              Legale Commander
-            </button>
-            <button id="filter-identity-btn" onclick="toggleFilter('matchIdentity')" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition active:scale-95 bg-obsidian-900 border-white/10 text-zinc-300">
+            <button id="filter-identity-btn" onclick="toggleFilter('matchIdentity')" class="shrink-0 px-3 py-2 rounded-xl text-xs font-medium border transition active:scale-95 bg-obsidian-900 border-white/10 text-zinc-300">
               Deck-Farben
             </button>
-            <button id="filter-synergy-btn" onclick="toggleFilter('onlySynergy')" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition active:scale-95 bg-obsidian-900 border-white/10 text-zinc-300">
-              Nur Synergie
+            <button id="filter-synergy-btn" onclick="toggleFilter('onlySynergy')" class="hidden"></button>
+            <button id="sort-synergy-btn" onclick="toggleSortBySynergy()" class="shrink-0 px-3 py-2 rounded-xl text-xs font-medium border transition active:scale-95 bg-obsidian-900 border-white/10 text-zinc-300">
+              Top Synergie
             </button>
-            <button id="sort-synergy-btn" onclick="toggleSortBySynergy()" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition active:scale-95 bg-obsidian-900 border-white/10 text-zinc-300">
-              Sort: Top Synergie
+            <button onclick="openCommanderFinder()" class="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-gold-400/12 border-gold-400/35 text-gold-300">
+              Finder
             </button>
+            <button id="scope-friends-btn" onclick="setCollectionScope('friends')" class="shrink-0 px-3 py-2 rounded-xl text-xs font-medium border transition active:scale-95 bg-obsidian-900 border-white/10 text-zinc-300 hover:text-zinc-100">
+              Freunde
+            </button>
+            <button id="scope-own-btn" onclick="setCollectionScope('own')" class="hidden"></button>
+            <div class="flex items-center bg-obsidian-900 border border-white/10 rounded-xl p-0.5 shrink-0">
+              <button id="view-grid-btn" onclick="setViewMode('grid')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-400 transition">Karten</button>
+              <button id="view-list-btn" onclick="setViewMode('list')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-obsidian-800 text-zinc-100 transition">Liste</button>
+            </div>
           </div>
         </div>
 
-        <!-- Aktiver Commander-Kontext (eine ruhige Zeile) -->
-        <div id="identity-banner" class="hidden px-3 py-2 rounded-xl bg-obsidian-900 border border-white/[0.08] flex items-center justify-between text-xs">
+        <!-- Aktiver Deck-Kontext (ultra-dezent) -->
+        <div id="identity-banner" class="hidden flex items-center justify-between text-xs px-1 text-zinc-400">
           <div class="flex items-center gap-2 min-w-0">
-            <span class="text-zinc-400 truncate">Aktiv: <strong id="identity-deck-name" class="text-zinc-200 font-semibold"></strong></span>
-            <span id="identity-pips" class="flex items-center gap-1 shrink-0"></span>
+            <span class="truncate">Aktives Deck: <strong id="identity-deck-name" class="text-zinc-200 font-semibold"></strong></span>
+            <span id="identity-pips" class="flex items-center gap-1 shrink-0 scale-90"></span>
           </div>
-          <span id="collection-match-count" class="text-zinc-400 font-medium tabular-nums shrink-0">0 Treffer</span>
+          <span id="collection-match-count" class="text-zinc-500 font-medium tabular-nums shrink-0">0 Karten</span>
         </div>
 
         <!-- Karten-Container -->
         <div id="collection-container" class="space-y-2"></div>
       </div>
 
-      <!-- GETRENNTE FREUNDES-DATENBANK & TAUSCH-EXPLORER (VOLLFLÄCHIG & DURCHSUCHBAR!) -->
+      <!-- GETRENNTE FREUNDES-DATENBANK & TAUSCH-EXPLORER -->
       <div id="friends-collection-pane" class="hidden space-y-3"></div>
     </section>
 
@@ -219,36 +213,54 @@
         <div id="deck-grid-container" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5"></div>
       </div>
 
-      <!-- ANSICHT B: STRUKTURIERTE DECK-DETAIL-ANSICHT -->
-      <div id="deck-detail-view" class="hidden space-y-3.5">
-        <!-- Ruhige iOS Back-Bar + sauberes Aktionen-Menü (···) -->
+      <!-- ANSICHT B: RADIKAL SIMPLER DECK-TISCH (90% PLATZ FÜR DIE KARTEN!) -->
+      <div id="deck-detail-view" class="hidden space-y-3">
+        <!-- EINE einzige ruhige Kopfzeile für alles Wichtige -->
         <div class="space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <button onclick="showDeckHub()" class="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg bg-obsidian-900 border border-white/[0.08] text-xs font-semibold text-zinc-200 active:scale-95 transition">
-              <svg class="w-3.5 h-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-              <span>Alle Decks</span>
-            </button>
-            <div class="flex items-center gap-1.5">
-              <button onclick="openHandSimulatorFromDeck()" class="px-2.5 h-8 rounded-lg bg-obsidian-900 border border-white/[0.08] text-[11px] font-semibold text-zinc-200 active:scale-95 transition">Testzug</button>
-              <button onclick="openCommanderFinder()" class="px-2.5 h-8 rounded-lg bg-obsidian-900 border border-gold-400/30 text-[11px] font-semibold text-gold-300 active:scale-95 transition">Finder</button>
-              <button onclick="toggleDeckActionsMenu()" aria-label="Deck-Aktionen" class="w-8 h-8 rounded-lg bg-obsidian-900 border border-white/[0.08] text-zinc-200 flex items-center justify-center active:scale-95 transition">
+          <div class="flex flex-wrap items-center justify-between gap-2.5 pb-2.5 border-b border-white/[0.07]">
+            <!-- Links: Zurück + Deckname + Mana + Stand + Wert -->
+            <div class="flex items-center gap-2.5 min-w-0">
+              <button onclick="showDeckHub()" title="Alle Decks" class="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg bg-obsidian-900 border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-zinc-100 active:scale-95 transition shrink-0">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                <span>Decks</span>
+              </button>
+              <div class="flex items-center gap-2 min-w-0">
+                <h2 id="deck-studio-title" onclick="toggleDeckRenameBar()" class="text-sm sm:text-base font-bold text-zinc-100 truncate cursor-pointer hover:text-gold-300 transition">Mein Deck</h2>
+                <span id="deck-studio-pips" class="hidden sm:flex items-center gap-0.5 shrink-0 scale-90"></span>
+                <span id="deck-progress-text" class="px-2 py-0.5 rounded-md bg-white/[0.06] text-xs font-bold tabular-nums text-zinc-200 shrink-0">0 / 100</span>
+                <span id="deck-total-eur" class="hidden md:inline text-xs text-zinc-500 tabular-nums shrink-0">0,00 €</span>
+              </div>
+            </div>
+
+            <!-- Mitte/Rechts: Gruppierung + Hauptaktionen -->
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <div id="deck-view-toolbar" class="flex items-center gap-1.5"></div>
+              <button onclick="openDeckPickerOrTray()" id="btn-studio-add-cards" class="px-3 h-8 rounded-lg bg-zinc-100 hover:bg-white text-obsidian-950 text-xs font-bold active:scale-95 transition flex items-center gap-1">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+                <span>Karten</span>
+              </button>
+              <button onclick="openDeckDoctorFromDeck()" id="deck-health-pill" class="px-2.5 h-8 rounded-lg bg-obsidian-900 border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-zinc-100 active:scale-95 transition">Doktor</button>
+              <button onclick="toggleDeckActionsMenu()" aria-label="Mehr Optionen" class="w-8 h-8 rounded-lg bg-obsidian-900 border border-white/[0.08] text-zinc-200 flex items-center justify-center active:scale-95 transition">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
               </button>
             </div>
           </div>
 
-          <!-- Aufklappbares Aktionen-Menü (hält den Bildschirm sauber!) -->
-          <div id="deck-actions-menu" class="hidden df-card rounded-xl p-2 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-            <button onclick="toggleDeckActionsMenu(); toggleDeckRenameBar();" class="px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-[11px] font-medium text-zinc-200 active:scale-95">Umbenennen</button>
-            <button onclick="toggleDeckActionsMenu(); exportDecklist();" class="px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-[11px] font-medium text-zinc-200 active:scale-95">Deckliste kopieren</button>
-            <button onclick="toggleDeckActionsMenu(); copyAIPrompt();" class="px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-[11px] font-medium text-zinc-200 active:scale-95">KI-Prompt kopieren</button>
-            <button onclick="toggleDeckActionsMenu(); openAISwipeModal();" class="px-2.5 py-2 rounded-lg bg-gold-400/12 hover:bg-gold-400/18 text-left text-[11px] font-semibold text-gold-300 active:scale-95">KI-Antwort swipen (v2)</button>
-            <button onclick="toggleDeckActionsMenu(); openDeckDiffModal();" id="btn-deck-diff" class="hidden px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-[11px] font-medium text-zinc-200 active:scale-95">Umbauliste (v1 ⇄ v2)</button>
-            <button onclick="toggleDeckActionsMenu(); clearCommander();" id="btn-clear-commander" class="hidden px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-[11px] font-medium text-zinc-200 active:scale-95">Commander entfernen</button>
-            <button onclick="toggleDeckActionsMenu(); deleteActiveDeck();" id="btn-delete-deck" class="hidden px-2.5 py-2 rounded-lg bg-red-500/10 hover:bg-red-500/18 text-left text-[11px] font-semibold text-red-300 active:scale-95">Deck löschen</button>
+          <!-- Aufklappbares Mehr-Menü (alles Sekundäre sauber verstaut) -->
+          <div id="deck-actions-menu" class="hidden df-card rounded-xl p-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            <button onclick="toggleDeckActionsMenu(); openCommanderFinder();" class="px-2.5 py-2 rounded-lg bg-gold-400/12 hover:bg-gold-400/18 text-left text-xs font-semibold text-gold-300 active:scale-95">Commander-Finder</button>
+            <button onclick="toggleDeckActionsMenu(); setDeckSubTab(activeDeckSubTab === 'wants' ? 'cards' : 'wants');" id="deck-sub-wants-btn" class="px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-xs font-medium text-zinc-200 active:scale-95">Merkliste (Wants)</button>
+            <button onclick="toggleDeckActionsMenu(); openHandSimulatorFromDeck();" class="px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-xs font-medium text-zinc-200 active:scale-95">Starthand testen</button>
+            <button onclick="toggleDeckActionsMenu(); openAISwipeModal();" class="px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-xs font-medium text-zinc-200 active:scale-95">KI-Vorschläge swipen</button>
+            <button onclick="toggleDeckActionsMenu(); copyAIPrompt();" class="px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-xs font-medium text-zinc-200 active:scale-95">KI-Prompt kopieren</button>
+            <button onclick="toggleDeckActionsMenu(); exportDecklist();" class="px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-xs font-medium text-zinc-200 active:scale-95">Deckliste kopieren</button>
+            <button onclick="toggleDeckActionsMenu(); openDeckDiffModal();" id="btn-deck-diff" class="hidden px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-xs font-medium text-zinc-200 active:scale-95">Umbauliste (v1 ⇄ v2)</button>
+            <button onclick="toggleDeckActionsMenu(); toggleDeckRenameBar();" class="px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-xs font-medium text-zinc-200 active:scale-95">Umbenennen</button>
+            <button onclick="toggleDeckActionsMenu(); clearCommander();" id="btn-clear-commander" class="hidden px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.07] text-left text-xs font-medium text-zinc-200 active:scale-95">Commander entfernen</button>
+            <button onclick="toggleDeckActionsMenu(); deleteActiveDeck();" id="btn-delete-deck" class="hidden px-2.5 py-2 rounded-lg bg-red-500/10 hover:bg-red-500/18 text-left text-xs font-semibold text-red-300 active:scale-95">Deck löschen</button>
           </div>
 
-          <div id="deck-rename-bar" class="hidden flex gap-2">
+          <div id="deck-rename-bar" class="hidden flex gap-2 max-w-md">
             <input
               id="deck-rename-input"
               type="text"
@@ -259,94 +271,41 @@
             <button onclick="saveActiveDeckName()" class="px-3 py-1.5 rounded-lg bg-zinc-100 text-obsidian-950 text-xs font-semibold active:scale-95">Speichern</button>
             <button onclick="toggleDeckRenameBar()" class="px-2.5 py-1.5 rounded-lg bg-obsidian-900 border border-white/10 text-zinc-400 text-xs">Abbrechen</button>
           </div>
+
+          <!-- Hinweise NUR wenn wirklich ein Problem/Leih-Konflikt besteht -->
+          <div id="deck-illegal-alert" class="hidden rounded-xl bg-red-500/10 border border-red-500/30 px-3 py-2 flex items-center justify-between gap-2">
+            <span id="deck-illegal-text" class="text-xs text-red-200 font-medium"></span>
+            <button onclick="removeIllegalCardsFromDeck()" class="px-2.5 py-1 rounded-lg bg-red-500/20 border border-red-500/35 text-red-100 text-[11px] font-semibold shrink-0 active:scale-95">Entfernen</button>
+          </div>
+          <details id="deck-borrowed-alert" class="hidden rounded-xl bg-obsidian-900/70 border border-white/[0.07] px-3 py-2 group/borrow">
+            <summary class="cursor-pointer list-none flex items-center justify-between gap-2 text-xs">
+              <span id="deck-borrowed-summary" class="text-zinc-300 font-medium"></span>
+              <span class="text-zinc-500 text-[10px] group-open/borrow:rotate-180 transition-transform">▾</span>
+            </summary>
+            <div id="deck-borrowed-body" class="pt-2 space-y-2"></div>
+          </details>
+
+          <!-- Unsichtbare Legacy-Hooks (halten alle bestehenden JS-Funktionen kompatibel) -->
+          <div class="hidden"><div id="deck-progress-bar"></div><div id="deck-checklist-compact"></div><div id="deck-commander-content"></div><div id="deck-hero-backdrop"><div id="deck-hero-art"></div><div id="deck-hero-aura"></div></div><div id="deck-guide-wrapper"><span id="deck-guide-archetype"></span><span id="deck-guide-chevron"></span><div id="deck-guide-content"></div></div><button id="deck-sub-cards-btn"></button></div>
         </div>
 
-        <!-- Desktop 2-Spalten-Kopf: Hero + Status/Balance kompakt nebeneinander, damit das Board sofort sichtbar ist -->
-        <div class="grid grid-cols-1 lg:grid-cols-[1.1fr_1fr] gap-3.5 items-stretch">
-          <!-- Einheitliche Deck- & Commander-Hero-Karte -->
-          <div id="deck-commander-card" class="df-card df-hero-surface rounded-2xl p-4 space-y-3 flex flex-col justify-between">
-            <div id="deck-hero-backdrop" class="df-hero-backdrop opacity-0">
-              <div id="deck-hero-art" class="df-hero-art"></div>
-              <div id="deck-hero-aura" class="df-hero-aura"></div>
-              <div class="df-hero-fade"></div>
-            </div>
-            <div id="deck-commander-content"></div>
-
-            <!-- Aufklappbarer Spielplan direkt integriert -->
-            <div id="deck-guide-wrapper" class="hidden pt-2.5 border-t border-white/[0.07]">
-              <button onclick="toggleDeckGuide()" class="w-full flex items-center justify-between text-left">
-                <span class="text-xs font-medium text-zinc-300">Spielplan: <strong id="deck-guide-archetype" class="text-zinc-100"></strong></span>
-                <span id="deck-guide-chevron" class="text-[11px] text-zinc-400">Details ▾</span>
-              </button>
-              <div id="deck-guide-content" class="hidden pt-2.5 space-y-2.5"></div>
-            </div>
-          </div>
-
-          <!-- Klare, aufgeräumte Status- & Balance-Leiste -->
-          <div class="df-card rounded-2xl p-3.5 space-y-3 flex flex-col justify-between">
-            <div class="space-y-3">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-baseline gap-2">
-                  <span class="text-base font-bold tabular-nums text-zinc-100" id="deck-progress-text">0 / 100</span>
-                  <span class="text-[11px] text-zinc-500 tabular-nums" id="deck-total-eur">0,00 €</span>
-                </div>
-                <button onclick="openDeckDoctorFromDeck()" id="deck-health-pill" class="text-[11px] font-semibold text-zinc-400 hover:text-zinc-200 transition">Doktor —</button>
-              </div>
-
-              <div class="w-full h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
-                <div id="deck-progress-bar" class="h-full bg-gold-400 transition-all duration-300" style="width: 0%"></div>
-              </div>
-
-              <!-- 4 interaktive Balance-Kacheln (Tippen öffnet direkt passenden Picker) -->
-              <div id="deck-checklist-compact" class="grid grid-cols-4 gap-1.5"></div>
-
-              <!-- Illegale-Karten-Warnung (nur bei Bedarf) -->
-              <div id="deck-illegal-alert" class="hidden pt-2 border-t border-white/[0.07] flex items-center justify-between gap-2">
-                <span id="deck-illegal-text" class="text-[11px] text-red-300 font-medium"></span>
-                <button onclick="removeIllegalCardsFromDeck()" class="px-2.5 py-1 rounded-lg bg-red-500/20 border border-red-500/35 text-red-200 text-[10px] font-semibold shrink-0 active:scale-95">Entfernen</button>
-              </div>
-
-              <!-- Aus anderem Deck leihen (nur sichtbar bei Überschneidungen) -->
-              <details id="deck-borrowed-alert" class="hidden pt-2 border-t border-white/[0.07] group/borrow">
-                <summary class="cursor-pointer list-none flex items-center justify-between gap-2 text-[11px]">
-                  <span id="deck-borrowed-summary" class="text-zinc-300 font-medium"></span>
-                  <span class="text-zinc-500 text-[10px] group-open/borrow:rotate-180 transition-transform">▾</span>
-                </summary>
-                <div id="deck-borrowed-body" class="pt-2 space-y-2"></div>
-              </details>
-            </div>
-
-            <button onclick="openDeckPicker('all')" class="w-full py-2.5 rounded-xl bg-zinc-100 hover:bg-white text-obsidian-950 text-xs font-bold active:scale-[0.99] transition flex items-center justify-center gap-1.5">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
-              <span>Karten aus Sammlung hinzufügen</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Sub-Navigation: Deckliste vs. Merkliste + Desktop Board-Steuerung -->
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-          <div class="df-segmented grid-cols-2 sm:w-72">
-            <button id="deck-sub-cards-btn" onclick="setDeckSubTab('cards')" class="df-seg-btn active">Deckliste</button>
-            <button id="deck-sub-wants-btn" onclick="setDeckSubTab('wants')" class="df-seg-btn">Merkliste (Wants)</button>
-          </div>
-
-          <div id="deck-view-toolbar" class="flex items-center justify-between sm:justify-end gap-2 flex-wrap"></div>
-        </div>
-
-        <!-- Sub-View: Gruppierte Deckliste ODER Desktop Visual Card Stacks -->
-        <div id="deck-sub-cards" class="subview-section active space-y-3">
+        <!-- Sub-View: Karten-Board (Desktop) ODER ruhige Deckliste -->
+        <div id="deck-sub-cards" class="subview-section active">
           <div id="deck-list-container" class="space-y-3.5"></div>
         </div>
 
-        <!-- Sub-View: Merkliste (Wants) -->
-        <div id="deck-sub-wants" class="subview-section">
+        <!-- Sub-View: Merkliste (Wants) – bei Bedarf übers Menü aufklappbar -->
+        <div id="deck-sub-wants" class="subview-section max-w-2xl mx-auto">
           <div class="df-card rounded-2xl p-4 space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
-                <h3 class="text-sm font-semibold">Fehlt noch (Wants)</h3>
+                <h3 class="text-sm font-semibold">Merkliste (Wants)</h3>
                 <p id="wants-total-estimate" class="text-[11px] text-zinc-400">Vorgemerkte Karten für dieses Deck</p>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
+                <button onclick="setDeckSubTab('cards')" class="px-2.5 py-1.5 rounded-lg bg-zinc-100 text-obsidian-950 text-[11px] font-bold active:scale-95 transition">
+                  ← Zum Deck
+                </button>
                 <button onclick="fetchWantsPricesFromScryfall()" id="btn-wants-prices" class="px-2.5 py-1.5 rounded-lg bg-obsidian-850 border border-white/10 text-[11px] font-medium text-zinc-300 active:scale-95 transition">
                   Preise
                 </button>
