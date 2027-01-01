@@ -271,8 +271,13 @@ function normalizeDeckObject(rawDeck, validIds, fallbackName = 'Deck') {
         .map(e => ({
           id: e.id,
           qty: Math.max(1, parseInt(e.qty, 10) || 1),
-          tags: Array.isArray(e.tags) ? e.tags.filter(t => typeof t === 'string') : []
+          tags: Array.isArray(e.tags) ? e.tags.filter(t => typeof t === 'string') : [],
+          ...(typeof e.pile === 'string' && e.pile.trim() ? { pile: e.pile.trim() } : {})
         }))
+    : [];
+
+  const customPiles = Array.isArray(rawDeck?.customPiles)
+    ? [...new Set(rawDeck.customPiles.map(p => String(p || '').trim()).filter(Boolean))]
     : [];
 
   const wants = Array.isArray(rawDeck?.wants)
@@ -286,6 +291,7 @@ function normalizeDeckObject(rawDeck, validIds, fallbackName = 'Deck') {
     name: String(rawDeck?.name || fallbackName).trim() || fallbackName,
     commanderId,
     cards,
+    ...(customPiles.length > 0 ? { customPiles } : {}),
     wants,
     isDemo: Boolean(rawDeck?.isDemo) || rawDeck?.id === 'deck-demo-liesa',
     createdAt: typeof rawDeck?.createdAt === 'string' ? rawDeck.createdAt : now,

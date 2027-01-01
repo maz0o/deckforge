@@ -1060,7 +1060,7 @@ function renderCollectionCardHtml(card, ctx) {
 
   if (viewMode === 'grid') {
     return `
-      <div onclick="openCardModal('${safeId}')" class="df-grid-item cursor-pointer group ${isGreyedOut ? 'opacity-40' : ''} flex flex-col gap-1.5 active:scale-[0.99] transition">
+      <div onclick="openQuickCardPopover('${safeId}', this)" class="df-grid-item cursor-pointer group ${isGreyedOut ? 'opacity-40' : ''} flex flex-col gap-1.5 active:scale-[0.99] transition">
         <div class="relative aspect-[5/7] rounded-xl overflow-hidden bg-obsidian-950 ring-1 ${isDirectSyn && !usage.allUsedElsewhere ? 'ring-gold-400/55' : 'ring-white/10'} group-hover:ring-white/25 transition shadow-lg">
           <img src="${escapeAttr(card.image)}" alt="${safeName}" loading="lazy" decoding="async"
             onerror="this.src='https://placehold.co/240x336/13151c/a1a1aa?text=${encodeURIComponent(card.name)}'"
@@ -1068,7 +1068,7 @@ function renderCollectionCardHtml(card, ctx) {
           ${inDeck ? `<span class="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-obsidian-950/90 border border-emerald-400/45 text-emerald-300 text-[10px] font-bold">${isCmd ? 'CMD' : `${deckEntry.qty}×`}</span>` : ''}
         </div>
         <div class="px-0.5 flex items-center justify-between gap-1.5" onclick="event.stopPropagation()">
-          <div class="min-w-0" onclick="openCardModal('${safeId}')">
+          <div class="min-w-0" onclick="openQuickCardPopover('${safeId}', this)">
             <p class="text-xs font-medium text-zinc-200 truncate">${safeName}</p>
             <p class="text-[10px] text-zinc-500 tabular-nums">${formatEur(card.price_eur)}${card.quantity > 1 ? ` · ${card.quantity}×` : ''}</p>
           </div>
@@ -1084,7 +1084,7 @@ function renderCollectionCardHtml(card, ctx) {
 
   const roles = getCardDisplayRoles(card, deckEntry?.tags || [], 2);
   return `
-    <div onclick="openCardModal('${safeId}')" class="df-list-item df-list-row ${isDirectSyn && !usage.allUsedElsewhere ? 'is-synergy' : ''} cursor-pointer ${isGreyedOut ? 'opacity-45' : ''} px-3 py-2.5 flex items-center gap-3">
+    <div onclick="openQuickCardPopover('${safeId}', this)" class="df-list-item df-list-row ${isDirectSyn && !usage.allUsedElsewhere ? 'is-synergy' : ''} cursor-pointer ${isGreyedOut ? 'opacity-45' : ''} px-3 py-2.5 flex items-center gap-3">
       <img src="${escapeAttr(card.image)}" alt="${safeName}" loading="lazy" decoding="async"
         onerror="this.src='https://placehold.co/96x134/13151c/a1a1aa?text=MTG'"
         class="w-10 h-[56px] rounded-md object-cover shrink-0 bg-obsidian-950 ring-1 ring-white/10 ${usage.allUsedElsewhere ? 'grayscale' : ''}" />
@@ -1642,7 +1642,7 @@ function renderDeck() {
     toolbarEl.innerHTML = `
       ${displayMode === 'board' ? `
         <div class="inline-flex items-center p-0.5 rounded-lg bg-obsidian-900 border border-white/[0.08]">
-          <button onclick="setDeckBoardGroupBy('type')" class="${pill(grp === 'type')}">Typ</button>
+          <button onclick="setDeckBoardGroupBy('type')" class="${pill(grp === 'type')}">Tisch</button>
           <button onclick="setDeckBoardGroupBy('cmc')" class="${pill(grp === 'cmc')}">Kurve</button>
           <button onclick="setDeckBoardGroupBy('role')" class="${pill(grp === 'role')}">Rolle</button>
         </div>
